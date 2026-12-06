@@ -407,6 +407,7 @@ export const SAMPLE_PROJECT_DETAIL: ProjectDetail = {
     {
       id: SAMPLE_STUDENT.id,
       name: "Nikhil Kumar",
+      rollNumber: "22B81A6601",
       handle: "nikhil-kumar",
       avatarUrl: null,
       department: { code: "CSE", name: "Computer Science and Engineering" },
@@ -416,6 +417,7 @@ export const SAMPLE_PROJECT_DETAIL: ProjectDetail = {
     {
       id: "10000000-0000-4000-8000-000000000002",
       name: "Hema Sri",
+      rollNumber: "22B81A6614",
       handle: "hema-sri",
       avatarUrl: null,
       department: { code: "AIDS", name: "Artificial Intelligence and Data Science" },
@@ -448,6 +450,7 @@ export const SAMPLE_COMMENTS: PortalComment[] = [
     author: {
       id: "10000000-0000-4000-8000-000000000003",
       name: "Arjun Ramesh",
+      rollNumber: "22B81A0419",
       handle: "arjun-ramesh",
       avatarUrl: null,
       departmentCode: "ECE",
@@ -464,6 +467,7 @@ export const SAMPLE_COMMENTS: PortalComment[] = [
         author: {
           id: SAMPLE_STUDENT.id,
           name: SAMPLE_STUDENT.name,
+          rollNumber: "22B81A6601",
           handle: SAMPLE_STUDENT.handle,
           avatarUrl: null,
           departmentCode: "CSE",

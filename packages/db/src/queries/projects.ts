@@ -199,6 +199,7 @@ export type ProjectDetail = Tables<"projects"> & {
   members: {
     id: string;
     name: string;
+    rollNumber: string | null;
     handle: string | null;
     avatarUrl: string | null;
     department: { code: string; name: string } | null;
@@ -247,6 +248,7 @@ async function hydrateProject(
   ]);
   const memberIds = (members ?? []).map((m) => m.profile_id);
   const profileSelect = "id, full_name, handle, avatar_url, department_id";
+  const campusProfileSelect = "id, full_name, handle, avatar_url, department_id, roll_number";
   const [{ data: publicProfiles }, { data: campusProfiles }, { data: techs }, { data: tags }] =
     await Promise.all([
       memberIds.length
@@ -261,7 +263,7 @@ async function hydrateProject(
             }[],
           }),
       memberIds.length && opts.includeCampusProfiles
-        ? client.from("profiles").select(profileSelect).in("id", memberIds)
+        ? client.from("profiles").select(campusProfileSelect).in("id", memberIds)
         : Promise.resolve({
             data: [] as {
               id: string;
@@ -269,6 +271,7 @@ async function hydrateProject(
               handle: string | null;
               avatar_url: string | null;
               department_id: string | null;
+              roll_number: string | null;
             }[],
           }),
       techLinks?.length
@@ -299,6 +302,7 @@ async function hydrateProject(
       handle: string | null;
       avatar_url: string | null;
       department_id: string | null;
+      roll_number?: string | null;
     }
   >();
   for (const p of publicProfiles ?? []) byId.set(p.id, p);
@@ -320,6 +324,7 @@ async function hydrateProject(
       return {
         id: m.profile_id,
         name: p?.full_name ?? "BuildX maker",
+        rollNumber: p?.roll_number ?? null,
         handle: p?.handle ?? null,
         avatarUrl: p?.avatar_url ?? null,
         department: p?.department_id ? (deptById.get(p.department_id) ?? null) : null,

@@ -30,6 +30,7 @@ export type PortalComment = {
   author: {
     id: string;
     name: string;
+    rollNumber: string | null;
     handle: string | null;
     avatarUrl: string | null;
     departmentCode: string | null;
@@ -65,7 +66,7 @@ export async function listProjectComments(
       .in("comment_id", commentIds),
     client
       .from("profiles")
-      .select("id, full_name, handle, avatar_url, department_id")
+      .select("id, full_name, handle, avatar_url, department_id, roll_number")
       .in("id", authorIds),
   ]);
 
@@ -98,6 +99,7 @@ export async function listProjectComments(
       author: {
         id: r.author_id,
         name: p?.full_name ?? "BuildX Student",
+        rollNumber: p?.roll_number ?? null,
         handle: p?.handle ?? null,
         avatarUrl: p?.avatar_url ?? null,
         departmentCode: p?.department_id ? (deptCode.get(p.department_id) ?? null) : null,

@@ -46,6 +46,18 @@ export function initials(name?: string | null) {
     .join("");
 }
 
+/** Format a student display identifier as `Full_Name_x_RollNumber` (falls back cleanly if roll number missing). */
+export function formatStudentTag(fullName?: string | null, rollNumber?: string | null) {
+  const cleanName = (fullName ?? "")
+    .trim()
+    .replace(/[.\s]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const roll = rollNumber?.trim();
+  if (cleanName && roll) return `${cleanName}_x_${roll}`;
+  if (cleanName) return fullName?.trim() || cleanName;
+  return roll || "BuildX Student";
+}
+
 /** Short human-friendly id, e.g. certificate numbers: BX-2026-7K3QF9. */
 export function shortCode(prefix: string, length = 6) {
   const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";

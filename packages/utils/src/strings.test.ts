@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedEmailDomain, normalizeRepoUrl, slugify } from "./strings";
+import { formatStudentTag, isAllowedEmailDomain, normalizeRepoUrl, slugify } from "./strings";
 
 describe("isAllowedEmailDomain", () => {
   const allowed = ["svce.ac.in"];
@@ -14,8 +14,13 @@ describe("isAllowedEmailDomain", () => {
   });
 });
 
-describe("slugify / normalizeRepoUrl", () => {
+describe("slugify / normalizeRepoUrl / formatStudentTag", () => {
   it("slugifies titles", () => expect(slugify("  Smart Campus — IoT!  ")).toBe("smart-campus-iot"));
   it("normalizes repo URLs for duplicate checks", () =>
     expect(normalizeRepoUrl("https://GitHub.com/a/b.git/")).toBe("https://github.com/a/b"));
+  it("formats student display tags as full_name_x_roll_number", () => {
+    expect(formatStudentTag("nikhil", "24BFA33153")).toBe("nikhil_x_24BFA33153");
+    expect(formatStudentTag("K. Nikhil", "22B81A6601")).toBe("K_Nikhil_x_22B81A6601");
+    expect(formatStudentTag("Ananya Sharma", null)).toBe("Ananya Sharma");
+  });
 });
