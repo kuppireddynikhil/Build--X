@@ -44,8 +44,8 @@ export type DealStatus = "open" | "won" | "lost";
 type ProfileRow = {
   id: Uuid; email: string; full_name: string | null; handle: string | null; avatar_url: string | null; bio: string | null;
   institution_id: Uuid | null; department_id: Uuid | null; graduation_year: number | null; roll_number: string | null;
-  github_url: string | null; linkedin_url: string | null; visibility: ProfileVisibility; open_to_collab: boolean;
-  status: AccountStatus; is_external: boolean; consent_at: Ts | null; onboarded_at: Ts | null;
+  github_url: string | null; linkedin_url: string | null; portfolio_url: string | null; visibility: ProfileVisibility; open_to_collab: boolean;
+  status: AccountStatus; is_external: boolean; consent_at: Ts | null; onboarded_at: Ts | null; last_portal_visit_at: Ts | null;
   deletion_requested_at: Ts | null; created_at: Ts; updated_at: Ts; deleted_at: Ts | null;
 };
 
@@ -83,27 +83,38 @@ export type Database = {
       external_invites: Table<{ id: Uuid; email: string; role: AppRole; invited_by: Uuid | null; accepted_at: Ts | null; expires_at: Ts; created_at: Ts; updated_at: Ts }, "email">;
       user_roles: Table<{ id: Uuid; user_id: Uuid; role: AppRole; department_id: Uuid | null; institution_id: Uuid | null; granted_by: Uuid | null; created_at: Ts; updated_at: Ts }, "user_id" | "role">;
       teams: Table<{ id: Uuid; name: string; slug: string; description: string | null; department_id: Uuid | null; created_by: Uuid; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "name" | "slug" | "created_by">;
-      team_members: Table<{ id: Uuid; team_id: Uuid; profile_id: Uuid; role: MemberRole; created_at: Ts; updated_at: Ts }, "team_id" | "profile_id">;
-      team_invites: Table<{ id: Uuid; team_id: Uuid; project_id: Uuid | null; email: string; token: string; status: InviteStatus; invited_by: Uuid; responded_at: Ts | null; expires_at: Ts; created_at: Ts; updated_at: Ts }, "team_id" | "email" | "invited_by">;
+      team_members: Table<{ id: Uuid; team_id: Uuid; profile_id: Uuid; role: MemberRole; role_label: string | null; created_at: Ts; updated_at: Ts }, "team_id" | "profile_id">;
+      team_invites: Table<{ id: Uuid; team_id: Uuid; project_id: Uuid | null; email: string; invitee_name: string | null; role_label: string | null; department_id: Uuid | null; token: string; status: InviteStatus; invited_by: Uuid; responded_at: Ts | null; expires_at: Ts; created_at: Ts; updated_at: Ts }, "team_id" | "email" | "invited_by">;
       tags: Table<{ id: Uuid; name: string; slug: string; kind: "domain" | "category" | "award"; created_at: Ts; updated_at: Ts }, "name" | "slug">;
       tech_stacks: Table<{ id: Uuid; name: string; slug: string; created_at: Ts; updated_at: Ts }, "name" | "slug">;
       projects: Table<ProjectRow, "slug" | "title" | "tagline" | "owner_id" | "department_id">;
-      project_members: Table<{ id: Uuid; project_id: Uuid; profile_id: Uuid; role: MemberRole; created_at: Ts; updated_at: Ts }, "project_id" | "profile_id">;
+      project_members: Table<{ id: Uuid; project_id: Uuid; profile_id: Uuid; role: MemberRole; role_label: string | null; created_at: Ts; updated_at: Ts }, "project_id" | "profile_id">;
+      project_media: Table<{ id: Uuid; project_id: Uuid; kind: "image" | "video"; storage_key: string | null; url: string; alt: string | null; position: number; created_at: Ts; updated_at: Ts }, "project_id" | "kind" | "url">;
+      project_links: Table<{ id: Uuid; project_id: Uuid; label: string; url: string; created_at: Ts; updated_at: Ts }, "project_id" | "label" | "url">;
       project_tags: Table<{ id: Uuid; project_id: Uuid; tag_id: Uuid; created_at: Ts }, "project_id" | "tag_id">;
       project_tech_stacks: Table<{ id: Uuid; project_id: Uuid; tech_stack_id: Uuid; created_at: Ts }, "project_id" | "tech_stack_id">;
       project_status_history: Table<{ id: Uuid; project_id: Uuid; from_status: ProjectStatus | null; to_status: ProjectStatus; actor_id: Uuid | null; note: string | null; created_at: Ts }, "project_id" | "to_status">;
       review_rubrics: Table<{ id: Uuid; name: string; version: number; is_active: boolean; criteria: Json; created_at: Ts; updated_at: Ts }, "name" | "criteria">;
       project_reviews: Table<{ id: Uuid; project_id: Uuid; reviewer_id: Uuid; rubric_id: Uuid; decision: "approve" | "request_revision" | "reject"; feedback: string | null; required_changes: Json; total_score: number | null; created_at: Ts; updated_at: Ts }, "project_id" | "reviewer_id" | "rubric_id" | "decision">;
       review_scores: Table<{ id: Uuid; review_id: Uuid; criterion_key: string; score: number; created_at: Ts }, "review_id" | "criterion_key" | "score">;
+      project_comments: Table<{ id: Uuid; project_id: Uuid; author_id: Uuid; parent_id: Uuid | null; body: string; is_internal: boolean; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "project_id" | "author_id" | "body">;
+      project_comment_likes: Table<{ id: Uuid; comment_id: Uuid; profile_id: Uuid; created_at: Ts }, "comment_id" | "profile_id">;
       project_upvotes: Table<{ id: Uuid; project_id: Uuid; profile_id: Uuid; created_at: Ts }, "project_id" | "profile_id">;
-      events: Table<{ id: Uuid; slug: string; title: string; type: EventType; summary: string | null; description_html: string | null; starts_at: Ts; ends_at: Ts; venue: string | null; is_online: boolean; capacity: number | null; registration_opens_at: Ts | null; registration_closes_at: Ts | null; cover_url: string | null; status: ContentStatus; created_by: Uuid | null; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "slug" | "title" | "starts_at" | "ends_at">;
+      connections: Table<{ id: Uuid; follower_id: Uuid; following_id: Uuid; kind: "follow" | "connect"; status: "pending" | "accepted" | "declined"; created_at: Ts; updated_at: Ts }, "follower_id" | "following_id">;
+      endorsements: Table<{ id: Uuid; profile_id: Uuid; skill_id: Uuid; endorser_id: Uuid; created_at: Ts }, "profile_id" | "skill_id" | "endorser_id">;
+      collab_posts: Table<{ id: Uuid; author_id: Uuid; title: string; body: string; skills: string[]; status: "open" | "closed"; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "author_id" | "title" | "body">;
+      events: Table<{ id: Uuid; slug: string; title: string; type: EventType; summary: string | null; description_html: string | null; starts_at: Ts; ends_at: Ts; venue: string | null; is_online: boolean; capacity: number | null; registration_opens_at: Ts | null; registration_closes_at: Ts | null; registration_url: string | null; cover_url: string | null; status: ContentStatus; created_by: Uuid | null; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "slug" | "title" | "starts_at" | "ends_at">;
       event_registrations: Table<{ id: Uuid; event_id: Uuid; profile_id: Uuid; status: RegistrationStatus; ticket_code: string; created_at: Ts; updated_at: Ts }, "event_id" | "profile_id">;
+      event_checkins: Table<{ id: Uuid; registration_id: Uuid; checked_in_by: Uuid | null; checked_in_at: Ts; created_at: Ts }, "registration_id">;
       announcements: Table<{ id: Uuid; title: string; body_html: string; audience: Json; status: ContentStatus; publish_at: Ts | null; created_by: Uuid | null; created_at: Ts; updated_at: Ts }, "title" | "body_html">;
       posts: Table<{ id: Uuid; slug: string; title: string; excerpt: string | null; body_html: string; cover_url: string | null; author_id: Uuid | null; status: ContentStatus; published_at: Ts | null; created_at: Ts; updated_at: Ts }, "slug" | "title">;
       faqs: Table<{ id: Uuid; question: string; answer_html: string; category: string; position: number; is_published: boolean; created_at: Ts; updated_at: Ts }, "question" | "answer_html">;
       partners: Table<{ id: Uuid; name: string; logo_url: string | null; website: string | null; tier: "platinum" | "gold" | "silver" | "community"; position: number; is_active: boolean; created_at: Ts; updated_at: Ts }, "name">;
       certificate_templates: Table<{ id: Uuid; name: string; background_url: string | null; width: number; height: number; fields: Json; is_active: boolean; created_at: Ts; updated_at: Ts }, "name">;
       certificates: Table<CertificateRow, "code" | "template_id" | "recipient_id" | "recipient_name" | "title" | "hash">;
+      certificate_verifications: Table<{ id: Uuid; certificate_id: Uuid; ip_hash: string | null; user_agent: string | null; created_at: Ts }, "certificate_id">;
+      badges: Table<{ id: Uuid; slug: string; name: string; description: string | null; icon_url: string | null; criteria: Json; created_at: Ts; updated_at: Ts }, "slug" | "name">;
+      user_badges: Table<{ id: Uuid; profile_id: Uuid; badge_id: Uuid; awarded_by: Uuid | null; awarded_at: Ts; created_at: Ts }, "profile_id" | "badge_id">;
       email_identities: Table<{ id: Uuid; display_name: string; local_part: string; domain: string; reply_to: string | null; signature_html: string | null; allowed_roles: AppRole[]; is_default: boolean; is_active: boolean; created_at: Ts; updated_at: Ts }, "display_name" | "local_part" | "domain">;
       email_templates: Table<{ id: Uuid; key: string; name: string; kind: "code" | "editable"; subject: string; body_html: string | null; variables: Json; current_version: number; is_marketing: boolean; created_by: Uuid | null; created_at: Ts; updated_at: Ts }, "key" | "name" | "subject">;
       email_messages: Table<{ id: Uuid; idempotency_key: string; identity_id: Uuid | null; to_email: string; to_name: string | null; cc: string[]; subject: string; template_key: string | null; status: EmailStatus; provider: string; provider_message_id: string | null; error: string | null; broadcast_id: Uuid | null; recipient_profile_id: Uuid | null; contact_id: Uuid | null; thread_id: Uuid | null; sent_at: Ts | null; created_at: Ts; updated_at: Ts }, "idempotency_key" | "to_email" | "subject">;
@@ -114,10 +125,10 @@ export type Database = {
       inbox_messages: Table<{ id: Uuid; thread_id: Uuid; direction: EmailDirection; message_id: string; in_reply_to: string | null; references: string[]; from_email: string; from_name: string | null; to_emails: string[]; cc_emails: string[]; subject: string; text_body: string | null; html_body: string | null; raw_key: string | null; identity_id: Uuid | null; sent_by: Uuid | null; provider_message_id: string | null; is_internal_note: boolean; received_at: Ts; created_at: Ts }, "thread_id" | "direction" | "message_id" | "from_email" | "subject">;
       inbox_attachments: Table<{ id: Uuid; message_id: Uuid; filename: string; content_type: string; size: number; storage_key: string; created_at: Ts }, "message_id" | "filename" | "content_type" | "size" | "storage_key">;
       crm_contacts: Table<{ id: Uuid; organization_id: Uuid | null; full_name: string; email: string | null; phone: string | null; kind: string; job_title: string | null; tags: string[]; owner_id: Uuid | null; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "full_name">;
-      notifications: Table<{ id: Uuid; user_id: Uuid; type: string; title: string; body: string | null; href: string | null; data: Json; read_at: Ts | null; created_at: Ts }, "user_id" | "type" | "title">;
+      notifications: Table<{ id: Uuid; user_id: Uuid; type: string; title: string; body: string | null; href: string | null; data: Json; dedupe_key: string | null; read_at: Ts | null; created_at: Ts }, "user_id" | "type" | "title">;
       notification_preferences: Table<{ id: Uuid; user_id: Uuid; event_type: string; in_app: boolean; email: boolean; digest: boolean; created_at: Ts; updated_at: Ts }, "user_id" | "event_type">;
       outbox: Table<OutboxRow, "topic" | "payload" | "idempotency_key">;
-      support_tickets: Table<{ id: Uuid; number: number; subject: string; status: TicketStatus; priority: TicketPriority; source: "portal" | "email" | "web"; requester_id: Uuid | null; requester_email: string; assignee_id: Uuid | null; thread_id: Uuid | null; sla_due_at: Ts; resolved_at: Ts | null; created_at: Ts; updated_at: Ts }, "subject" | "requester_email">;
+      support_tickets: Table<{ id: Uuid; number: number; subject: string; kind: "support" | "guidance"; department_id: Uuid | null; project_id: Uuid | null; abstract: string | null; contact_phone: string | null; repo_url: string | null; status: TicketStatus; priority: TicketPriority; source: "portal" | "email" | "web"; requester_id: Uuid | null; requester_email: string; assignee_id: Uuid | null; thread_id: Uuid | null; sla_due_at: Ts; resolved_at: Ts | null; created_at: Ts; updated_at: Ts }, "subject" | "requester_email">;
       ticket_messages: Table<{ id: Uuid; ticket_id: Uuid; author_id: Uuid | null; body: string; is_internal: boolean; created_at: Ts }, "ticket_id" | "body">;
       media_assets: Table<{ id: Uuid; bucket: "public" | "private"; key: string; content_type: string; size: number; width: number | null; height: number | null; uploaded_by: Uuid | null; ref_table: string | null; ref_id: Uuid | null; created_at: Ts; updated_at: Ts; deleted_at: Ts | null }, "bucket" | "key" | "content_type" | "size">;
       audit_logs: Table<{ id: Uuid; actor_id: Uuid | null; actor_email: string | null; impersonator_id: Uuid | null; action: string; entity_type: string; entity_id: string | null; before: Json | null; after: Json | null; ip: string | null; user_agent: string | null; created_at: Ts }, "action" | "entity_type">;
@@ -127,7 +138,7 @@ export type Database = {
     };
     Views: {
       public_profiles: {
-        Row: Pick<ProfileRow, "id" | "handle" | "full_name" | "avatar_url" | "bio" | "department_id" | "graduation_year" | "github_url" | "linkedin_url" | "open_to_collab">;
+        Row: Pick<ProfileRow, "id" | "handle" | "full_name" | "avatar_url" | "bio" | "department_id" | "graduation_year" | "github_url" | "linkedin_url" | "open_to_collab" | "portfolio_url">;
         Relationships: [];
       };
     };

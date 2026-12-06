@@ -41,6 +41,42 @@ export const NOTIFICATION_EVENTS = {
     emailTemplate: "team-invite",
     locked: true,
   },
+  "team.invite_accepted": {
+    label: "Team invite accepted",
+    description: "A teammate accepted your project or team invite",
+    audience: "student",
+    priority: "normal",
+    defaults: { inApp: true, email: false, digest: false },
+  },
+  "team.invite_declined": {
+    label: "Team invite declined",
+    description: "A teammate declined your project or team invite",
+    audience: "student",
+    priority: "low",
+    defaults: { inApp: true, email: false, digest: false },
+  },
+  "network.new_follower": {
+    label: "New followers",
+    description: "A student started following your profile",
+    audience: "student",
+    priority: "low",
+    defaults: { inApp: true, email: false, digest: true },
+  },
+  "guidance.response": {
+    label: "Guidance responses",
+    description: "A faculty mentor or staff member replied to your guidance request",
+    audience: "student",
+    priority: "high",
+    defaults: { inApp: true, email: true, digest: false },
+    emailTemplate: "support-ticket-reply",
+  },
+  "project.new_from_following": {
+    label: "Projects from people you follow",
+    description: "Someone you follow published a new project",
+    audience: "student",
+    priority: "low",
+    defaults: { inApp: true, email: false, digest: true },
+  },
   "event.reminder": {
     label: "Event reminders",
     description: "Reminders before events you registered for",
@@ -109,6 +145,11 @@ export type NotificationPayloads = {
   "project.status_changed": { projectId: string; from: string | null; to: string };
   "project.comment": { projectId: string; commentId: string };
   "team.invite_sent": { teamId: string };
+  "team.invite_accepted": { teamId: string; projectId?: string | null; inviteId?: string };
+  "team.invite_declined": { teamId: string; projectId?: string | null; inviteId?: string };
+  "network.new_follower": { followerId: string };
+  "guidance.response": { ticketId: string };
+  "project.new_from_following": { projectId: string; authorId: string };
   "event.reminder": { eventId: string };
   "certificate.issued": { certificateId: string; code: string };
   "mention.created": { entityType: string; entityId: string };

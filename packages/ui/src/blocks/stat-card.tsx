@@ -21,10 +21,10 @@ export function StatCard({
 }) {
   const up = (trend ?? 0) >= 0;
   return (
-    <Card className={cn("gap-2", className)}>
-      <CardHeader className="flex-row items-center justify-between">
-        <span className="text-muted-foreground text-sm font-medium">{label}</span>
-        {Icon ? <Icon className="text-muted-foreground size-4" aria-hidden /> : null}
+    <Card className={cn("min-w-0 gap-2", className)}>
+      <CardHeader className="flex-row items-center justify-between gap-2">
+        <span className="text-muted-foreground min-w-0 truncate text-sm font-medium">{label}</span>
+        {Icon ? <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden /> : null}
       </CardHeader>
       <CardContent className="space-y-1">
         <div className="text-2xl font-semibold tabular-nums">{value}</div>

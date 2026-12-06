@@ -35,6 +35,17 @@ export function normalizeRepoUrl(url: string) {
     .replace(/\.git$/, "");
 }
 
+/** Extract up to 2 uppercase initials from a display name or email. */
+export function initials(name?: string | null) {
+  if (!name) return "?";
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
+}
+
 /** Short human-friendly id, e.g. certificate numbers: BX-2026-7K3QF9. */
 export function shortCode(prefix: string, length = 6) {
   const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";

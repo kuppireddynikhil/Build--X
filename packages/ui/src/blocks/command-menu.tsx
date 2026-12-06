@@ -14,6 +14,7 @@ import {
   CommandShortcut,
 } from "../components/command";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/dialog";
+import { cn } from "../lib/utils";
 import { useShortcuts } from "../hooks/use-shortcuts";
 
 export type CommandEntry = {
@@ -35,11 +36,13 @@ export function CommandMenu({
   groups,
   placeholder = "Search pages, people, projects or run an action…",
   onSearch,
+  className,
 }: {
   groups: CommandGroupDef[];
   placeholder?: string;
   /** Optional async entity search (students, projects…). */
   onSearch?: (q: string) => Promise<CommandEntry[]>;
+  className?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -85,11 +88,14 @@ export function CommandMenu({
     <>
       <Button
         variant="outline"
-        className="text-muted-foreground h-8 w-full max-w-sm justify-start gap-2 px-2.5"
+        className={cn(
+          "text-muted-foreground h-8 w-full max-w-sm justify-start gap-2 px-2.5",
+          className,
+        )}
         onClick={() => setOpen(true)}
       >
-        <Search className="size-4" />
-        <span className="truncate text-sm">Search…</span>
+        <Search className="size-4 shrink-0" />
+        <span className="hidden truncate text-sm sm:inline">Search…</span>
         <kbd className="bg-muted ml-auto hidden rounded border px-1.5 font-mono text-[10px] sm:inline">
           ⌘K
         </kbd>

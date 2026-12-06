@@ -1,20 +1,29 @@
-import { PlaceholderPage } from "@buildx/ui/blocks/placeholder-page";
+import { requireAccess } from "@buildx/auth/server";
+import { getNetworkingSnapshot } from "@buildx/db/queries/portal";
+import { createClient } from "@buildx/db/server";
+import { PageHeader } from "@buildx/ui/blocks/page-header";
 import type { Metadata } from "next";
+import { NetworkingClient } from "./networking-client";
 
-export const metadata: Metadata = { title: "Network" };
+export const metadata: Metadata = { title: "Networking" };
 
-export default function Page() {
+export default async function NetworkingPage() {
+  const access = await requireAccess();
+  const snapshot = await getNetworkingSnapshot(await createClient(), access.userId);
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://buildxsvce.me";
+
   return (
-    <PlaceholderPage
-      title="Network"
-      description="Connect with makers across departments."
-      team="portal"
-      issue="PORTAL-23"
-      capabilities={[
-        "Search public_profiles by skill / department",
-        "Connection requests (connections table)",
-        "Endorse skills (endorsements)",
-      ]}
-    />
+    <div className="grid gap-6">
+      <PageHeader
+        title="Networking"
+        description="Manage who you follow, connect back with your followers, and discover student builders."
+      />
+      <NetworkingClient
+        initialFollowing={snapshot.following}
+        initialFollowers={snapshot.followers}
+        initialDiscover={snapshot.discover}
+        siteUrl={siteUrl}
+      />
+    </div>
   );
 }

@@ -3,3 +3,16 @@
 
 /* Scan shared UI package for class names. */
 @source "../../../../packages/ui/src";
+
+/* Semantic hero gradient tokens aligned with the Build-X brand palette */
+:root {
+  --hero-from: oklch(0.17 0.055 262);
+  --hero-via: oklch(0.27 0.07 262);
+  --hero-to: oklch(0.56 0.19 255);
+}
+
+.dark {
+  --hero-from: oklch(0.14 0.04 262);
+  --hero-via: oklch(0.23 0.065 262);
+  --hero-to: oklch(0.48 0.17 255);
+}

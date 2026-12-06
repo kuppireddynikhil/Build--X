@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { collegeEmail } from "./common";
 import { PROJECT_TRANSITIONS } from "./enums";
 import { DEFAULT_ROLE_PERMISSIONS } from "./permissions";
-import { createProjectSchema, reviewProjectSchema } from "./project";
+import {
+  createGuidanceSchema,
+  createProjectSchema,
+  projectCommentSchema,
+  reviewProjectSchema,
+  updateProfileSchema,
+} from "./index";
 
 const id = "00000000-0000-4000-8000-000000000001";
 
@@ -61,5 +67,55 @@ describe("project schemas", () => {
     expect(reviewProjectSchema.safeParse({ ...review, feedback: "Add a demo video" }).success).toBe(
       true,
     );
+  });
+});
+
+describe("student portal validators", () => {
+  it("validates guidance requests with required abstract and issue description", () => {
+    expect(
+      createGuidanceSchema.safeParse({
+        departmentId: id,
+        title: "Need help with MQTT broker",
+        abstract: "IoT telemetry gateway for lab monitoring.",
+        description: "Packets drop when more than 12 nodes connect simultaneously.",
+        contactEmail: "student01@svce.ac.in",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createGuidanceSchema.safeParse({
+        departmentId: id,
+        title: "Help",
+        abstract: "Short",
+        description: "Too short",
+        contactEmail: "not-an-email",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates project comments and profile updates", () => {
+    expect(
+      projectCommentSchema.safeParse({
+        projectId: id,
+        body: "Great architecture and clean UI!",
+      }).success,
+    ).toBe(true);
+    expect(projectCommentSchema.safeParse({ projectId: id, body: "   " }).success).toBe(false);
+
+    expect(
+      updateProfileSchema.safeParse({
+        fullName: "Nikhil K",
+        handle: "nikhil-k",
+        skills: ["React", "TypeScript"],
+        portfolioUrl: "https://nikhil.dev",
+      }).success,
+    ).toBe(true);
+    expect(
+      updateProfileSchema.safeParse({
+        fullName: "Nikhil K",
+        handle: "nikhil-k",
+        portfolioUrl: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
   });
 });

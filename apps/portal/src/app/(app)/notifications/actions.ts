@@ -4,8 +4,24 @@ import { authActionClient } from "@buildx/auth/actions";
 import { createClient } from "@buildx/db/server";
 import { NOTIFICATION_EVENTS, type NotificationEvent } from "@buildx/notifications";
 import { AppError } from "@buildx/utils";
+import { uuid } from "@buildx/validators";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+
+export const markNotificationReadAction = authActionClient
+  .metadata({ actionName: "notifications.markRead" })
+  .inputSchema(z.object({ id: uuid }))
+  .action(async ({ parsedInput: { id }, ctx: { access } }) => {
+    const supabase = await createClient();
+    await supabase
+      .from("notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("user_id", access.userId)
+      .is("read_at", null);
+    revalidatePath("/notifications");
+    return { id };
+  });
 
 export const markAllReadAction = authActionClient
   .metadata({ actionName: "notifications.markAllRead" })

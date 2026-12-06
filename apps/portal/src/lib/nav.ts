@@ -3,14 +3,15 @@ import {
   Award,
   Bell,
   CalendarDays,
+  Compass,
+  FilePlus2,
   FolderKanban,
-  GraduationCap,
   House,
   LifeBuoy,
-  Megaphone,
+  Mail,
   Settings,
   Sparkles,
-  UserRound,
+  UserCog,
   Users,
 } from "lucide-react";
 
@@ -20,16 +21,17 @@ export const portalNav: NavGroup[] = [
     label: "Build",
     items: [
       { title: "Home", href: "/", icon: House, shortcut: "g h" },
-      { title: "My projects", href: "/projects", icon: FolderKanban, shortcut: "g p" },
+      { title: "Explore Projects", href: "/explore", icon: Compass, shortcut: "g x" },
+      { title: "Upload Project", href: "/projects/new", icon: FilePlus2, shortcut: "c p" },
+      { title: "Your Projects", href: "/projects", icon: FolderKanban, shortcut: "g p" },
       { title: "Teams", href: "/teams", icon: Users, shortcut: "g t" },
-      { title: "Collab board", href: "/board", icon: Megaphone, shortcut: "g b" },
     ],
   },
   {
     label: "Grow",
     items: [
-      { title: "Network", href: "/network", icon: Sparkles, shortcut: "g n" },
-      { title: "Mentors", href: "/mentors", icon: GraduationCap, shortcut: "g m" },
+      { title: "Guidance", href: "/guidance", icon: LifeBuoy, shortcut: "g u" },
+      { title: "Networking", href: "/network", icon: Sparkles, shortcut: "g n" },
       { title: "Events", href: "/events", icon: CalendarDays, shortcut: "g e" },
       { title: "Certificates", href: "/certificates", icon: Award, shortcut: "g c" },
     ],
@@ -37,10 +39,17 @@ export const portalNav: NavGroup[] = [
   {
     label: "You",
     items: [
-      { title: "Portfolio", href: "/portfolio", icon: UserRound },
       { title: "Notifications", href: "/notifications", icon: Bell, shortcut: "g i" },
-      { title: "Settings", href: "/settings", icon: Settings, shortcut: "g s" },
-      { title: "Help", href: "/help", icon: LifeBuoy },
+      {
+        title: "Settings",
+        href: "/settings",
+        icon: Settings,
+        shortcut: "g s",
+        children: [
+          { title: "Edit Profile", href: "/settings/profile", icon: UserCog },
+          { title: "Contact", href: "/settings/contact", icon: Mail },
+        ],
+      },
     ],
   },
 ];

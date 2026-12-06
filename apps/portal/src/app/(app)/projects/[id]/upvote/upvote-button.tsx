@@ -17,7 +17,7 @@ export function UpvoteButton({
   projectId: string;
   initialCount: number;
   initialUpvoted: boolean;
-  backHref: string;
+  backHref?: string;
 }) {
   const [upvoted, setUpvoted] = useState(initialUpvoted);
   const [count, setCount] = useState(initialCount);
@@ -39,9 +39,11 @@ export function UpvoteButton({
       >
         <ArrowUp className="size-4" aria-hidden /> {upvoted ? "Upvoted" : "Upvote"} · {count}
       </Button>
-      <a href={backHref} className="text-sm underline">
-        Back to project
-      </a>
+      {backHref ? (
+        <a href={backHref} className="text-sm underline">
+          Back to project
+        </a>
+      ) : null}
     </div>
   );
 }

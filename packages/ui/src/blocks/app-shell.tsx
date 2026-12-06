@@ -1,13 +1,25 @@
 "use client";
 
-import { PanelLeft, type LucideIcon } from "lucide-react";
+import { ChevronRight, PanelLeft, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
 import { Button } from "../components/button";
 import { Sheet, SheetContent, SheetTitle } from "../components/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/overlay";
 import { cn } from "../lib/utils";
+
+export type NavSubItem = {
+  title: string;
+  href: string;
+  icon?: LucideIcon;
+};
 
 export type NavItem = {
   title: string;
@@ -18,14 +30,27 @@ export type NavItem = {
   badge?: string | number;
   /** Keyboard shortcut sequence, e.g. "g p". */
   shortcut?: string;
+  children?: NavSubItem[];
 };
 export type NavGroup = { label: string; items: NavItem[] };
 
 const STORAGE_KEY = "bx:sidebar-collapsed";
 
-function isActive(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+function bestActiveHref(pathname: string, groups: NavGroup[]) {
+  let best: string | null = null;
+  for (const group of groups) {
+    for (const item of group.items) {
+      const candidates = [item.href, ...(item.children?.map((c) => c.href) ?? [])];
+      for (const href of candidates) {
+        const matches =
+          href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+        if (matches && (!best || href.length > best.length)) {
+          best = href;
+        }
+      }
+    }
+  }
+  return best;
 }
 
 function SidebarNav({
@@ -38,6 +63,7 @@ function SidebarNav({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const activeHref = bestActiveHref(pathname, groups);
   return (
     <nav aria-label="Main" className="flex flex-col gap-5 px-2 py-3">
       {groups.map((group) => (
@@ -50,7 +76,57 @@ function SidebarNav({
             <span className="bg-sidebar-border mx-auto mb-1 h-px w-6" aria-hidden />
           )}
           {group.items.map((item) => {
-            const active = isActive(pathname, item.href);
+            const active =
+              activeHref === item.href ||
+              (item.children?.some((c) => c.href === activeHref) ?? false);
+
+            if (item.children?.length) {
+              const trigger = (
+                <button
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm transition-colors",
+                    active && "bg-sidebar-accent text-sidebar-foreground font-medium",
+                    collapsed && "justify-center px-0",
+                  )}
+                >
+                  <item.icon className="size-4 shrink-0" aria-hidden />
+                  {!collapsed ? (
+                    <>
+                      <span className="truncate">{item.title}</span>
+                      <ChevronRight
+                        className="text-muted-foreground ml-auto size-3.5"
+                        aria-hidden
+                      />
+                    </>
+                  ) : (
+                    <span className="sr-only">{item.title}</span>
+                  )}
+                </button>
+              );
+
+              return (
+                <DropdownMenu key={item.href}>
+                  <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    side={onNavigate ? "bottom" : "right"}
+                    align="start"
+                    className="w-48"
+                  >
+                    {item.children.map((sub) => (
+                      <DropdownMenuItem key={sub.href} asChild>
+                        <Link href={sub.href} onClick={onNavigate}>
+                          {sub.icon ? <sub.icon className="size-4" aria-hidden /> : null}
+                          {sub.title}
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            }
+
             const link = (
               <Link
                 key={item.href}
@@ -168,7 +244,7 @@ export function AppShell({
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         <header className="bg-background/80 sticky top-0 z-20 flex h-14 items-center gap-2 border-b px-3 backdrop-blur md:px-4">
           <Button
             variant="ghost"
@@ -190,7 +266,10 @@ export function AppShell({
           </Button>
           <div className="flex min-w-0 flex-1 items-center gap-2">{topbar}</div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-8">
+        <main
+          id="main"
+          className="mx-auto w-full max-w-[1360px] min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8"
+        >
           {children}
         </main>
       </div>

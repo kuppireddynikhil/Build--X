@@ -2,7 +2,7 @@
 -- Pattern per actor: reset role → set JWT claims → set local role.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(20);
 
 -- ---------------------------------------------------------------- student01
 reset role;
@@ -57,6 +57,59 @@ select set_config('request.jwt.claims', json_build_object('sub', md5('user:admin
 set local role authenticated;
 
 select ok((select count(*) from public.inbox_threads) > 0, 'admin reads the shared inbox');
+
+-- ----------------------------------------- published comments & likes (student03)
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', md5('user:student03@svce.ac.in')::uuid, 'email', 'student03@svce.ac.in', 'role', 'authenticated')::text, true);
+set local role authenticated;
+
+-- project:6 is published in seed.sql; student03 can comment and like
+insert into public.project_comments (id, project_id, author_id, body, is_internal)
+values (md5('comment:test1')::uuid, md5('project:6')::uuid, md5('user:student03@svce.ac.in')::uuid, 'Nice build!', false);
+
+select is((select count(*)::int from public.project_comments where id = md5('comment:test1')::uuid), 1, 'authenticated student can read and insert comment on published project');
+
+insert into public.project_comment_likes (comment_id, profile_id)
+values (md5('comment:test1')::uuid, md5('user:student03@svce.ac.in')::uuid);
+
+select is((select count(*)::int from public.project_comment_likes where comment_id = md5('comment:test1')::uuid), 1, 'authenticated student can like comment on published project');
+
+-- student01 cannot soft-delete student03's comment
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', md5('user:student01@svce.ac.in')::uuid, 'email', 'student01@svce.ac.in', 'role', 'authenticated')::text, true);
+set local role authenticated;
+
+update public.project_comments set deleted_at = now() where id = md5('comment:test1')::uuid;
+select is((select count(*)::int from public.project_comments where id = md5('comment:test1')::uuid and deleted_at is null), 1, 'other student cannot delete someone else comment');
+
+-- student05 owns a seeded support_ticket; student01 cannot read it
+select is((select count(*)::int from public.support_tickets where requester_email = 'student05@svce.ac.in'), 0, 'student cannot read another student ticket');
+
+-- ----------------------------------------- team invite acceptance (student25)
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', md5('user:student25@svce.ac.in')::uuid, 'email', 'student25@svce.ac.in', 'role', 'authenticated')::text, true);
+set local role authenticated;
+
+select is((select count(*)::int from public.projects where id = md5('project:2')::uuid), 0, 'unaccepted invitee cannot see submitted team project');
+select is((select (public.respond_team_invite('seed-invite-token-0000000000000001', true)).status), 'accepted'::public.invite_status, 'invitee can accept pending team invite');
+select is((select count(*)::int from public.projects where id = md5('project:2')::uuid), 1, 'accepted teammate now sees shared team project');
+
+-- ----------------------------------------- publication notification dedupe (admin)
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', md5('user:admin@svce.ac.in')::uuid, 'email', 'admin@svce.ac.in', 'role', 'authenticated')::text, true);
+set local role authenticated;
+
+select public.transition_project_status(md5('project:5')::uuid, 'published');
+select public.transition_project_status(md5('project:5')::uuid, 'featured');
+select public.transition_project_status(md5('project:5')::uuid, 'published');
+select is(
+  (select count(*)::int from public.notifications
+    where user_id = md5('user:student05@svce.ac.in')::uuid
+      and type = 'project.status_changed'
+      and dedupe_key = 'published:' || md5('project:5')::uuid::text),
+  1,
+  'repeated publication transition does not duplicate notifications'
+);
 
 reset role;
 select * from finish();
