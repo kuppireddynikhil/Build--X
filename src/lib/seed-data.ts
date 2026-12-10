@@ -138,6 +138,9 @@ export const INITIAL_PROJECTS: StudentProject[] = [
         departmentCode: "CSE",
         role: "lead",
         roleLabel: "Team Lead",
+        email: "nikhil@svce.ac.in",
+        linkedinUrl: "https://linkedin.com/in/k-nikhil-svce",
+        githubUrl: "https://github.com/kuppireddynikhil",
       },
       {
         id: "student-harsha",
@@ -148,6 +151,9 @@ export const INITIAL_PROJECTS: StudentProject[] = [
         departmentCode: "CSE",
         role: "member",
         roleLabel: "Co-Developer",
+        email: "harsha@svce.ac.in",
+        linkedinUrl: "https://linkedin.com/in/p-harsha",
+        githubUrl: "https://github.com/p-harsha",
       },
       {
         id: "student-ananya",
@@ -158,6 +164,19 @@ export const INITIAL_PROJECTS: StudentProject[] = [
         departmentCode: "AIDS",
         role: "member",
         roleLabel: "ML Engineer",
+        email: "ananya.sharma@svce.ac.in",
+        linkedinUrl: "https://linkedin.com/in/ananya-sharma",
+        githubUrl: "https://github.com/ananya-sharma",
+      },
+    ],
+    achievements: [
+      {
+        id: "achievement-campusassist-1",
+        title: "Best Student Innovation Project",
+        description:
+          "Recognized for delivering a citation-backed campus information assistant during the annual student innovation showcase.",
+        receivedAt: "2026-10-14",
+        awardedBy: "SVCE Student Innovation Showcase",
       },
     ],
     upvoteCount: 194,

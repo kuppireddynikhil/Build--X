@@ -54,6 +54,9 @@ export type ProjectMemberItem = {
   departmentCode: string | null;
   role: "lead" | "member";
   roleLabel: string;
+  email?: string | null;
+  linkedinUrl?: string | null;
+  githubUrl?: string | null;
 };
 
 export type ProjectReviewFeedback = {
@@ -70,6 +73,14 @@ export type ProjectHistoryItem = {
   toStatus: ProjectStatus;
   note: string | null;
   createdAt: string;
+};
+
+export type ProjectAchievement = {
+  id: string;
+  title: string;
+  description: string;
+  receivedAt: string;
+  awardedBy?: string | null;
 };
 
 export type ProjectInviteItem = {
@@ -108,6 +119,7 @@ export type StudentProject = {
   tags: { name: string; slug: string; kind: string }[];
   techs: string[];
   members: ProjectMemberItem[];
+  achievements?: ProjectAchievement[];
   upvoteCount: number;
   upvotedByMe: boolean;
   readinessScore: number | null;
@@ -261,3 +273,50 @@ export type SupportSubmission = {
   message: string;
   createdAt: string;
 };
+
+export type OrganizationCategory =
+  | "Technical"
+  | "Cultural"
+  | "Sports"
+  | "Entrepreneurship"
+  | "Social Service"
+  | "Arts and Photography"
+  | "Others";
+
+export type OrganizationStatus = "approved" | "pending" | "draft";
+
+export type OrganizationHeadContact = {
+  name: string;
+  email: string;
+  linkedinUrl: string;
+};
+
+export type Organization = {
+  id: string;
+  name: string;
+  slug: string;
+  logo: string;
+  coverImage: string;
+  category: OrganizationCategory;
+  shortDescription: string;
+  description: string;
+  objectives: string[];
+  activities: string[];
+  head: OrganizationHeadContact;
+  memberCount: number;
+  status: OrganizationStatus;
+  createdAt: string;
+};
+
+export type OrganizationEvent = {
+  id: string;
+  organizationId: string;
+  title: string;
+  description: string;
+  image: string | null;
+  date: string;
+  time: string;
+  venue: string;
+  status: "upcoming" | "completed";
+};
+

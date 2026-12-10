@@ -15,6 +15,7 @@ import {
   Save,
   ShieldCheck,
   Trash2,
+  Trophy,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -27,6 +28,9 @@ type TeamMemberDraft = {
   name: string;
   rollNumber: string;
   roleLabel: string;
+  email: string;
+  linkedinUrl: string;
+  githubUrl: string;
 };
 
 export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
@@ -52,15 +56,31 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
           name: m.name,
           rollNumber: m.rollNumber ?? "",
           roleLabel: m.roleLabel,
+          email: m.email ?? "",
+          linkedinUrl: m.linkedinUrl ?? "",
+          githubUrl: m.githubUrl ?? "",
         }))
       : [
           {
             name: state.viewer.fullName,
             rollNumber: state.viewer.rollNumber,
             roleLabel: "Team Lead",
+            email: state.viewer.email,
+            linkedinUrl: state.viewer.linkedinUrl,
+            githubUrl: state.viewer.githubUrl,
           },
-          { name: "P. Harsha", rollNumber: "22B81A6614", roleLabel: "Co-Developer" },
+          {
+            name: "P. Harsha",
+            rollNumber: "22B81A6614",
+            roleLabel: "Co-Developer",
+            email: "",
+            linkedinUrl: "",
+            githubUrl: "",
+          },
         ],
+  );
+  const [achievements, setAchievements] = useState(
+    initial?.achievements ?? [],
   );
   const [repoUrl, setRepoUrl] = useState(initial?.repoUrl ?? "");
   const [demoUrl, setDemoUrl] = useState(initial?.demoUrl ?? "");
@@ -112,6 +132,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
         kind,
         techs,
         teamMembers: kind === "team" ? teamMembers.filter((m) => m.name.trim()) : [],
+        achievements: achievements.filter((achievement) => achievement.title.trim()),
         repoUrl,
         demoUrl,
         videoUrl,
@@ -134,7 +155,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
     { num: 1, label: "Project Identity & Stack", done: step1Done, href: "#section-1" },
     { num: 2, label: "Problem & Abstract", done: step2Done, href: "#section-2" },
     { num: 3, label: "Team Attribution", done: step3Done, href: "#section-3" },
-    { num: 4, label: "Media & Verification", done: step4Done, href: "#section-4" },
+    { num: 4, label: "Media & Verification", done: step4Done, href: "#section-5" },
   ];
 
   return (
@@ -361,38 +382,77 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
               {teamMembers.map((member, idx) => (
                 <div
                   key={idx}
-                  className="border-border/80 bg-muted/20 grid items-center gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_140px_1fr_auto]"
+                  className="border-border/80 bg-muted/20 grid items-start gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_140px_1fr_auto]"
                 >
-                  <Input
-                    value={member.name}
-                    aria-label="Collaborator name"
-                    onChange={(e) =>
-                      setTeamMembers((prev) =>
-                        prev.map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)),
-                      )
-                    }
-                    placeholder="Full Name"
-                  />
-                  <Input
-                    value={member.rollNumber}
-                    aria-label="Roll number"
-                    onChange={(e) =>
-                      setTeamMembers((prev) =>
-                        prev.map((m, i) => (i === idx ? { ...m, rollNumber: e.target.value } : m)),
-                      )
-                    }
-                    placeholder="Roll Number"
-                  />
-                  <Input
-                    value={member.roleLabel}
-                    aria-label="Role label"
-                    onChange={(e) =>
-                      setTeamMembers((prev) =>
-                        prev.map((m, i) => (i === idx ? { ...m, roleLabel: e.target.value } : m)),
-                      )
-                    }
-                    placeholder="Role (e.g. Co-Developer)"
-                  />
+                  <div className="grid gap-2">
+                    <Input
+                      value={member.name}
+                      aria-label="Collaborator name"
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)),
+                        )
+                      }
+                      placeholder="Full Name"
+                    />
+                    <Input
+                      value={member.email}
+                      type="email"
+                      aria-label="Collaborator email"
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, email: e.target.value } : m)),
+                        )
+                      }
+                      placeholder="Campus Email"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Input
+                      value={member.rollNumber}
+                      aria-label="Roll number"
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, rollNumber: e.target.value } : m)),
+                        )
+                      }
+                      placeholder="Roll Number"
+                    />
+                    <Input
+                      value={member.linkedinUrl}
+                      type="url"
+                      aria-label="Collaborator LinkedIn"
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, linkedinUrl: e.target.value } : m)),
+                        )
+                      }
+                      placeholder="LinkedIn URL"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Input
+                      value={member.roleLabel}
+                      aria-label="Role label"
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, roleLabel: e.target.value } : m)),
+                        )
+                      }
+                      placeholder="Role (e.g. Co-Developer)"
+                    />
+                    <Input
+                      value={member.githubUrl}
+                      type="url"
+                      aria-label="Collaborator GitHub"
+                      onChange={(e) =>
+                        setTeamMembers((prev) =>
+                          prev.map((m, i) => (i === idx ? { ...m, githubUrl: e.target.value } : m)),
+                        )
+                      }
+                      placeholder="GitHub URL"
+                    />
+                  </div>
                   {idx > 0 ? (
                     <Button
                       type="button"
@@ -418,7 +478,14 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
                   onClick={() =>
                     setTeamMembers((prev) => [
                       ...prev,
-                      { name: "", rollNumber: "", roleLabel: "Collaborator" },
+                      {
+                        name: "",
+                        rollNumber: "",
+                        roleLabel: "Collaborator",
+                        email: "",
+                        linkedinUrl: "",
+                        githubUrl: "",
+                      },
                     ])
                   }
                   className="text-accent-brand inline-flex w-fit items-center gap-1.5 text-xs font-semibold hover:underline"
@@ -440,7 +507,92 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
         </section>
 
         <section id="section-4" className="grid gap-4 border-t pt-6">
-          <h2 className="text-base font-bold">4. Repository Links &amp; Cover Preview</h2>
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Trophy className="size-4" aria-hidden /> 4. Project Achievements
+            </h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Add awards, competition results, or other milestones this project has earned.
+            </p>
+          </div>
+
+          {achievements.map((achievement, index) => (
+            <div key={achievement.id} className="border-border/80 grid gap-3 rounded-xl border p-3 sm:grid-cols-[1fr_180px_auto]">
+              <div className="grid gap-2">
+                <Input
+                  aria-label="Achievement title"
+                  value={achievement.title}
+                  onChange={(e) =>
+                    setAchievements((current) =>
+                      current.map((item, i) =>
+                        i === index ? { ...item, title: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="Achievement title"
+                />
+                <Input
+                  aria-label="Achievement description"
+                  value={achievement.description}
+                  onChange={(e) =>
+                    setAchievements((current) =>
+                      current.map((item, i) =>
+                        i === index ? { ...item, description: e.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="Short description (optional)"
+                />
+              </div>
+              <Input
+                type="date"
+                aria-label="Achievement date"
+                value={achievement.receivedAt}
+                onChange={(e) =>
+                  setAchievements((current) =>
+                    current.map((item, i) =>
+                      i === index ? { ...item, receivedAt: e.target.value } : item,
+                    ),
+                  )
+                }
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Remove achievement"
+                onClick={() =>
+                  setAchievements((current) => current.filter((_, i) => i !== index))
+                }
+                className="text-danger hover:text-danger"
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </Button>
+            </div>
+          ))}
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-fit"
+            onClick={() =>
+              setAchievements((current) => [
+                ...current,
+                {
+                  id: `achievement-${crypto.randomUUID()}`,
+                  title: "",
+                  description: "",
+                  receivedAt: new Date().toISOString().slice(0, 10),
+                },
+              ])
+            }
+          >
+            <Plus className="size-4" aria-hidden /> Add Achievement
+          </Button>
+        </section>
+
+        <section id="section-5" className="grid gap-4 border-t pt-6">
+          <h2 className="text-base font-bold">5. Repository Links &amp; Cover Preview</h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="GitHub Repository URL" htmlFor="p-repo">

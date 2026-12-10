@@ -32,6 +32,7 @@ import {
   Heart,
   Info,
   Layers,
+  Mail,
   MessageSquare,
   PlayCircle,
   Reply,
@@ -39,6 +40,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  Trophy,
   UserCheck,
   UserPlus,
   Users,
@@ -216,7 +218,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
   const [selectedSlide, setSelectedSlide] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"overview" | "video" | "team">("overview");
+  const [activeTab, setActiveTab] = useState<
+    "overview" | "video" | "team" | "achievements"
+  >("overview");
   const [commentBody, setCommentBody] = useState("");
   const [sortBy, setSortBy] = useState<"top" | "newest">("top");
 
@@ -735,6 +739,22 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             <Users className="size-4" aria-hidden />
             Team Members ({project.members.length})
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "achievements"}
+            onClick={() => setActiveTab("achievements")}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-2 border-b-2 py-4 text-sm font-medium transition-colors",
+              activeTab === "achievements"
+                ? "border-accent-brand text-accent-brand font-semibold"
+                : "text-muted-foreground hover:text-foreground border-transparent",
+            )}
+          >
+            <Trophy className="size-4" aria-hidden />
+            Achievements ({project.achievements?.length ?? 0})
+          </button>
         </div>
 
         {activeTab === "overview" ? (
@@ -763,6 +783,70 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                   </div>
                 ) : null}
               </div>
+
+              {project.members.length ? (
+                <div className="space-y-3">
+                  <h2 className="text-foreground text-base font-bold">Project Contact</h2>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {project.members.map((member) => {
+                      const isViewer = member.id === state.viewer.id;
+                      const email = isViewer ? state.viewer.email : member.email;
+                      const linkedinUrl = isViewer
+                        ? state.viewer.linkedinUrl
+                        : member.linkedinUrl;
+                      const githubUrl = isViewer ? state.viewer.githubUrl : member.githubUrl;
+
+                      return (
+                        <div
+                          key={member.id}
+                          className="border-border/80 bg-background grid gap-3 rounded-xl border p-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">{member.name}</p>
+                            <p className="text-muted-foreground truncate text-xs">
+                              {member.roleLabel}
+                              {member.departmentCode ? ` · ${member.departmentCode}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {email ? (
+                              <a
+                                href={`mailto:${email}`}
+                                className="border-border bg-muted/40 hover:bg-accent inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium"
+                              >
+                                <Mail className="size-3.5" aria-hidden />
+                                Email
+                              </a>
+                            ) : null}
+                            {linkedinUrl ? (
+                              <a
+                                href={linkedinUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="border-border bg-muted/40 hover:bg-accent inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium"
+                              >
+                                <ExternalLink className="size-3.5" aria-hidden />
+                                LinkedIn
+                              </a>
+                            ) : null}
+                            {githubUrl ? (
+                              <a
+                                href={githubUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="border-border bg-muted/40 hover:bg-accent inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium"
+                              >
+                                <GitBranch className="size-3.5" aria-hidden />
+                                GitHub
+                              </a>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
 
               {project.techs.length ? (
                 <div className="space-y-2.5">
@@ -929,6 +1013,46 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                 );
               })}
             </div>
+          </div>
+        ) : null}
+
+        {activeTab === "achievements" ? (
+          <div className="grid gap-4 p-6">
+            <h2 className="flex items-center gap-2 text-foreground text-base font-bold">
+              <Trophy className="text-accent-brand size-4" aria-hidden />
+              Project Achievements
+            </h2>
+            {project.achievements?.length ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {project.achievements.map((achievement) => (
+                  <article
+                    key={achievement.id}
+                    className="border-border/80 bg-background grid gap-2 rounded-xl border p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <h3 className="text-sm font-semibold">{achievement.title}</h3>
+                      {achievement.receivedAt ? (
+                        <Badge variant="secondary">{formatDate(achievement.receivedAt)}</Badge>
+                      ) : null}
+                    </div>
+                    {achievement.description ? (
+                      <p className="text-muted-foreground text-sm leading-relaxed">
+                        {achievement.description}
+                      </p>
+                    ) : null}
+                    {achievement.awardedBy ? (
+                      <p className="text-muted-foreground text-xs">
+                        Awarded by {achievement.awardedBy}
+                      </p>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-sm">
+                No project achievements have been added yet.
+              </p>
+            )}
           </div>
         ) : null}
       </div>

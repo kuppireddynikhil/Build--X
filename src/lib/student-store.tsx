@@ -29,6 +29,7 @@ import type {
   PortalNotification,
   ProjectInviteItem,
   ProjectKind,
+  ProjectAchievement,
   StudentCertificate,
   StudentComment,
   StudentProfile,
@@ -91,7 +92,19 @@ function loadFromStorage(): StudentStoreState {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<StudentStoreState>;
-        memoryState = { ...createInitialState(), ...parsed };
+        const initialState = createInitialState();
+        memoryState = {
+          ...initialState,
+          ...parsed,
+          projects: (parsed.projects ?? initialState.projects).map((project) => ({
+            ...project,
+            achievements:
+              project.achievements ??
+              initialState.projects.find((initialProject) => initialProject.id === project.id)
+                ?.achievements ??
+              [],
+          })),
+        };
       }
     } catch {
       memoryState = createInitialState();
@@ -145,7 +158,15 @@ export type SaveProjectInput = {
   impact?: string;
   kind: ProjectKind;
   techs: string[];
-  teamMembers: { name: string; rollNumber: string; roleLabel: string }[];
+  teamMembers: {
+    name: string;
+    rollNumber: string;
+    roleLabel: string;
+    email?: string;
+    linkedinUrl?: string;
+    githubUrl?: string;
+  }[];
+  achievements?: ProjectAchievement[];
   repoUrl?: string;
   demoUrl?: string;
   videoUrl?: string;
@@ -188,6 +209,11 @@ type StudentStoreActions = {
     patch: Partial<Pick<NotificationPreferenceItem, "inApp" | "email" | "digest">>,
   ) => void;
   updateProfile: (patch: Partial<StudentProfile>) => void;
+  addOrganizationNotification: (input: {
+    title: string;
+    body: string;
+    href: string;
+  }) => void;
   createSupportMessage: (input: {
     name: string;
     email: string;
@@ -238,6 +264,9 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                   departmentCode: input.departmentCode,
                   role: (idx === 0 ? "lead" : "member") as "lead" | "member",
                   roleLabel: m.roleLabel || (idx === 0 ? "Team Lead" : "Collaborator"),
+                  email: m.email?.trim() || null,
+                  linkedinUrl: m.linkedinUrl?.trim() || null,
+                  githubUrl: m.githubUrl?.trim() || null,
                 }))
               : [
                   {
@@ -249,6 +278,9 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                     departmentCode: prev.viewer.departmentCode,
                     role: "lead" as const,
                     roleLabel: "Author",
+                    email: prev.viewer.email,
+                    linkedinUrl: prev.viewer.linkedinUrl,
+                    githubUrl: prev.viewer.githubUrl,
                   },
                 ];
 
@@ -274,6 +306,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             tags: categoryObj ? [categoryObj] : [],
             techs: input.techs,
             members: builtMembers,
+            achievements: input.achievements ?? existing?.achievements ?? [],
             upvoteCount: existing?.upvoteCount ?? 0,
             upvotedByMe: existing?.upvotedByMe ?? false,
             readinessScore: existing?.readinessScore ?? null,
@@ -693,6 +726,25 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         commitState((prev) => ({
           ...prev,
           viewer: { ...prev.viewer, ...patch },
+        }));
+      },
+
+      addOrganizationNotification({ title, body, href }) {
+        const now = new Date().toISOString();
+        commitState((prev) => ({
+          ...prev,
+          notifications: [
+            {
+              id: `notif-org-${crypto.randomUUID().slice(0, 8)}`,
+              type: "organization.update",
+              title,
+              body,
+              href,
+              readAt: null,
+              createdAt: now,
+            },
+            ...prev.notifications,
+          ],
         }));
       },
 

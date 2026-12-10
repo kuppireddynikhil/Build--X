@@ -13,6 +13,7 @@ import {
   Sparkles,
   UserCog,
   Users,
+  Building2,
 } from "lucide-react";
 
 export const portalNav: NavGroup[] = [
@@ -31,6 +32,7 @@ export const portalNav: NavGroup[] = [
     items: [
       { title: "Guidance", href: "/guidance", icon: LifeBuoy, shortcut: "g u" },
       { title: "Networking", href: "/network", icon: Sparkles, shortcut: "g n" },
+      { title: "Organizations", href: "/organizations", icon: Building2 },
       { title: "Events", href: "/events", icon: CalendarDays, shortcut: "g e" },
       { title: "Certificates", href: "/certificates", icon: Award, shortcut: "g c" },
     ],

@@ -43,7 +43,10 @@ function bestActiveHref(pathname: string, groups: NavGroup[]) {
       const candidates = [item.href, ...(item.children?.map((c) => c.href) ?? [])];
       for (const href of candidates) {
         const matches =
-          href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+          href === "/"
+            ? pathname === "/"
+            : pathname === href ||
+              (Boolean(item.children?.length) && pathname.startsWith(`${href}/`));
         if (matches && (!best || href.length > best.length)) {
           best = href;
         }
