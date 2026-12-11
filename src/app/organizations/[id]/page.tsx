@@ -8,12 +8,44 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { organizationService } from "@/lib/organizations/organizationService";
-import type { Organization, OrganizationEvent } from "@/lib/types";
+import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
-import { CalendarDays, CheckCircle2, ExternalLink, Mail, MapPin } from "lucide-react";
+import { CalendarDays, CheckCircle2, ExternalLink, Mail, MapPin, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+
+function MemberContactCard({ member }: { member: OrganizationTeamMember }) {
+  return (
+    <div className="bg-card shadow-card flex flex-col justify-between gap-3 rounded-xl border p-4">
+      <div className="space-y-1">
+        <p className="text-sm font-semibold leading-snug">{member.name}</p>
+        <p className="text-muted-foreground text-xs">{member.roleTitle}</p>
+      </div>
+
+      {/* Single row split into two equal halves: Email & LinkedIn */}
+      <div className="grid grid-cols-2 gap-2 pt-1">
+        <Button asChild variant="outline" size="sm" className="w-full justify-center px-2 text-xs">
+          <a href={`mailto:${member.email}`} title={member.email}>
+            <Mail className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">Email</span>
+          </a>
+        </Button>
+        <Button asChild variant="outline" size="sm" className="w-full justify-center px-2 text-xs">
+          <a
+            href={member.linkedinUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`${member.name} on LinkedIn`}
+          >
+            <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">LinkedIn</span>
+          </a>
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export default function OrganizationProfilePage() {
   const { id: organizationId } = useParams<{ id: string }>();
@@ -48,10 +80,8 @@ export default function OrganizationProfilePage() {
       <div className="grid gap-6" aria-busy="true">
         <Skeleton className="h-64 rounded-xl" />
         <Skeleton className="h-10 w-72" />
-        <div className="grid gap-4 md:grid-cols-2">
-          <Skeleton className="h-48 rounded-xl" />
-          <Skeleton className="h-48 rounded-xl" />
-        </div>
+        <Skeleton className="h-48 rounded-xl" />
+        <Skeleton className="h-64 rounded-xl" />
       </div>
     );
   }
@@ -99,6 +129,24 @@ export default function OrganizationProfilePage() {
   const upcomingEvents = events.filter((event) => event.status === "upcoming");
   const completedEvents = events.filter((event) => event.status === "completed");
 
+  const roster = organization.teamMembers?.length
+    ? organization.teamMembers
+    : [
+        {
+          id: "fallback-lead",
+          name: organization.head.name,
+          role: "lead" as const,
+          roleTitle: "Organization Lead",
+          email: organization.head.email,
+          linkedinUrl: organization.head.linkedinUrl,
+        },
+      ];
+
+  const leads = roster.filter((m) => m.role === "lead");
+  const domainLeads = roster.filter((m) => m.role === "domain_lead");
+  const techSupport = roster.filter((m) => m.role === "tech_support");
+  const members = roster.filter((m) => m.role === "member");
+
   return (
     <div className="grid gap-6">
       <PageHeader
@@ -137,8 +185,9 @@ export default function OrganizationProfilePage() {
           <TabsTrigger value="events">Events ({events.length})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="grid gap-4 md:grid-cols-2">
-          <Card>
+        {/* Full-width stacked Overview: About first, Organization Heads & Members below */}
+        <TabsContent value="overview" className="grid gap-6">
+          <Card className="w-full">
             <CardHeader>
               <CardTitle>About</CardTitle>
               <CardDescription>{organization.shortDescription}</CardDescription>
@@ -168,29 +217,69 @@ export default function OrganizationProfilePage() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="w-full">
             <CardHeader>
-              <CardTitle>Organization Head</CardTitle>
-              <CardDescription>Contact the organization for information and enquiries.</CardDescription>
+              <CardTitle className="flex items-center gap-2">
+                <Users className="text-primary size-5" aria-hidden />
+                Organization Heads &amp; Team
+              </CardTitle>
+              <CardDescription>
+                Connect with the club lead, domain leads, technical support lead, and active members.
+              </CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-3">
-              <p className="font-medium">{organization.head.name}</p>
-              <Button asChild variant="outline" className="justify-start">
-                <a href={`mailto:${organization.head.email}`}>
-                  <Mail className="size-4" aria-hidden />
-                  {organization.head.email}
-                </a>
-              </Button>
-              <Button asChild variant="outline" className="justify-start">
-                <a
-                  href={organization.head.linkedinUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink className="size-4" aria-hidden />
-                  LinkedIn profile
-                </a>
-              </Button>
+            <CardContent className="grid gap-6">
+              {leads.length > 0 ? (
+                <section aria-label="Club Lead" className="grid gap-3">
+                  <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+                    Organization Lead
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {leads.map((member) => (
+                      <MemberContactCard key={member.id} member={member} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {domainLeads.length > 0 ? (
+                <section aria-label="Domain Leads" className="grid gap-3 border-t pt-5">
+                  <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+                    Domain Leads ({domainLeads.length})
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {domainLeads.map((member) => (
+                      <MemberContactCard key={member.id} member={member} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {techSupport.length > 0 ? (
+                <section aria-label="Technical Support" className="grid gap-3 border-t pt-5">
+                  <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase">
+                    <Shield className="size-3.5" aria-hidden />
+                    Technical Support ({techSupport.length})
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {techSupport.map((member) => (
+                      <MemberContactCard key={member.id} member={member} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {members.length > 0 ? (
+                <section aria-label="Members" className="grid gap-3 border-t pt-5">
+                  <h3 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+                    Members ({members.length})
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {members.map((member) => (
+                      <MemberContactCard key={member.id} member={member} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </CardContent>
           </Card>
         </TabsContent>

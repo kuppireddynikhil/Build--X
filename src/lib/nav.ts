@@ -6,6 +6,7 @@ import {
   Compass,
   FilePlus2,
   FolderKanban,
+  Headset,
   House,
   LifeBuoy,
   Mail,
@@ -41,6 +42,7 @@ export const portalNav: NavGroup[] = [
     label: "You",
     items: [
       { title: "Notifications", href: "/notifications", icon: Bell, shortcut: "g i" },
+      { title: "Help & Support", href: "/help", icon: Headset, shortcut: "g h s" },
       {
         title: "Settings",
         href: "/settings",

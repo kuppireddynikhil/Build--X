@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   CATEGORY_TAGS,
   DEPARTMENTS,
@@ -19,6 +19,15 @@ import {
   PROFILE_SKILLS,
   TECH_STACKS,
 } from "./seed-data";
+import { createBrowserSupabaseClient } from "./supabase/client";
+import {
+  computeTicketCooldown,
+  sanitizePlainText,
+  validateReplyMessage,
+  validateTicketSubmissionInput,
+  type CooldownStatus,
+  type CreateTicketFormInput,
+} from "./support-validation";
 import type {
   CampusEvent,
   DepartmentOption,
@@ -36,16 +45,22 @@ import type {
   StudentProject,
   StudentTeam,
   SupportSubmission,
+  SupportTicket,
+  SupportTicketStatus,
   TagOption,
   TechOption,
 } from "./types";
 import { slugify } from "./utils";
 
 const STORAGE_KEY = "buildx_student_frontend_state_v1";
+const activeSubmissionLocks = new Set<string>();
 
 export type StudentStoreState = {
+  authMode: "local" | "supabase";
+  authLoading: boolean;
   signedOut: boolean;
   viewer: StudentProfile;
+  departments: DepartmentOption[];
   projects: StudentProject[];
   commentsByProject: Record<string, StudentComment[]>;
   peers: NetworkPeer[];
@@ -57,13 +72,17 @@ export type StudentStoreState = {
   notifications: PortalNotification[];
   notificationPrefs: NotificationPreferenceItem[];
   supportSubmissions: SupportSubmission[];
+  supportTickets: SupportTicket[];
   savedProjectIds: string[];
 };
 
 function createInitialState(): StudentStoreState {
   return {
+    authMode: "local",
+    authLoading: true,
     signedOut: false,
     viewer: INITIAL_VIEWER,
+    departments: DEPARTMENTS,
     projects: INITIAL_PROJECTS,
     commentsByProject: INITIAL_COMMENTS,
     peers: INITIAL_PEERS,
@@ -75,6 +94,7 @@ function createInitialState(): StudentStoreState {
     notifications: INITIAL_NOTIFICATIONS,
     notificationPrefs: INITIAL_NOTIFICATION_PREFS,
     supportSubmissions: [],
+    supportTickets: [],
     savedProjectIds: ["proj-campusassist"],
   };
 }
@@ -96,6 +116,12 @@ function loadFromStorage(): StudentStoreState {
         memoryState = {
           ...initialState,
           ...parsed,
+          authMode: "local",
+          authLoading: true,
+          departments: parsed.departments ?? initialState.departments,
+          supportTickets: (parsed.supportTickets ?? []).filter(
+            (t) => t.studentId === (parsed.viewer?.id ?? initialState.viewer.id),
+          ),
           projects: (parsed.projects ?? initialState.projects).map((project) => ({
             ...project,
             achievements:
@@ -105,6 +131,8 @@ function loadFromStorage(): StudentStoreState {
               [],
           })),
         };
+      } else {
+        memoryState = createInitialState();
       }
     } catch {
       memoryState = createInitialState();
@@ -220,7 +248,20 @@ type StudentStoreActions = {
     role: string;
     message: string;
   }) => SupportSubmission;
-  signOut: () => void;
+  createSupportTicket: (
+    input: CreateTicketFormInput,
+    files?: File[],
+  ) => Promise<
+    | { ok: true; ticketId: string; referenceNumber: string }
+    | { ok: false; error: string; cooldown?: CooldownStatus }
+  >;
+  sendSupportReply: (
+    ticketId: string,
+    body: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  markSupportTicketRead: (ticketId: string) => void;
+  refreshPortalData: () => Promise<void>;
+  signOut: () => Promise<void>;
   signInBack: () => void;
   resetDemoData: () => void;
 };
@@ -233,6 +274,7 @@ type StoreContextValue = {
     techStacks: TechOption[];
     profileSkills: string[];
   };
+  supportCatalogProjects: StudentProject[];
   faqs: FaqItem[];
   actions: StudentStoreActions;
 };
@@ -770,7 +812,336 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         return submission;
       },
 
-      signOut() {
+      async refreshPortalData() {
+        try {
+          const res = await fetch("/api/portal/me", { cache: "no-store" });
+          const data = (await res.json()) as {
+            configured: boolean;
+            authenticated: boolean;
+            viewer?: StudentProfile;
+            departments?: DepartmentOption[];
+            projects?: StudentProject[];
+            events?: CampusEvent[];
+            certificates?: StudentCertificate[];
+            notifications?: PortalNotification[];
+            supportTickets?: SupportTicket[];
+          };
+
+          if (!data.configured) {
+            commitState((prev) => ({
+              ...prev,
+              authMode: "local",
+              authLoading: false,
+            }));
+            return;
+          }
+
+          if (!data.authenticated || !data.viewer) {
+            commitState((prev) => ({
+              ...prev,
+              authMode: "supabase",
+              authLoading: false,
+              signedOut: true,
+              supportTickets: [],
+              certificates: [],
+              notifications: [],
+            }));
+            return;
+          }
+
+          commitState((prev) => ({
+            ...prev,
+            authMode: "supabase",
+            authLoading: false,
+            signedOut: false,
+            viewer: data.viewer!,
+            departments: data.departments?.length ? data.departments : prev.departments,
+            projects: data.projects ?? [],
+            events: data.events ?? [],
+            certificates: data.certificates ?? [],
+            notifications: data.notifications ?? [],
+            supportTickets: data.supportTickets ?? [],
+          }));
+        } catch {
+          commitState((prev) => ({ ...prev, authLoading: false }));
+        }
+      },
+
+      async createSupportTicket(input, files = []) {
+        const currentState = loadFromStorage();
+        if (currentState.authMode === "supabase") {
+          const formData = new FormData();
+          formData.append(
+            "payload",
+            JSON.stringify({
+              type: input.type,
+              category: input.category,
+              priority: input.priority,
+              departmentCode: input.departmentCode,
+              contactNumber: input.contactNumber,
+              isProjectRelated: input.isProjectRelated,
+              projectId: input.isProjectRelated ? input.projectId : null,
+              subject: input.subject,
+              description: input.description,
+            }),
+          );
+          for (const f of files.slice(0, 2)) {
+            formData.append("screenshots", f);
+          }
+
+          const res = await fetch("/api/support/tickets", {
+            method: "POST",
+            body: formData,
+          });
+          const result = (await res.json()) as {
+            ok: boolean;
+            ticketId?: string;
+            referenceNumber?: string;
+            error?: string;
+          };
+          if (!res.ok || !result.ok || !result.ticketId || !result.referenceNumber) {
+            return {
+              ok: false,
+              error: result.error ?? "Unable to create support ticket.",
+            };
+          }
+          await actions.refreshPortalData();
+          return {
+            ok: true,
+            ticketId: result.ticketId,
+            referenceNumber: result.referenceNumber,
+          };
+        }
+
+        const student = currentState.viewer;
+        if (!student.id || !student.handle || !student.email || !student.rollNumber) {
+          return {
+            ok: false,
+            error: "Required student profile details are missing. Complete your profile first.",
+          };
+        }
+
+        if (activeSubmissionLocks.has(student.id)) {
+          return {
+            ok: false,
+            error: "A ticket submission is already in progress. Please wait.",
+          };
+        }
+
+        activeSubmissionLocks.add(student.id);
+        try {
+          const fieldErrors = validateTicketSubmissionInput(
+            input,
+            currentState.departments.map((d) => d.code),
+          );
+          const firstError = Object.values(fieldErrors)[0];
+          if (firstError) {
+            return { ok: false, error: firstError };
+          }
+
+          let outcome:
+            | { ok: true; ticketId: string; referenceNumber: string }
+            | { ok: false; error: string; cooldown?: CooldownStatus } = {
+            ok: false,
+            error: "Unable to create ticket.",
+          };
+
+          commitState((prev) => {
+            const now = new Date();
+            const cooldown = computeTicketCooldown(prev.supportTickets, prev.viewer.id, now);
+            if (!cooldown.isEligible) {
+              outcome = {
+                ok: false,
+                error: `You can raise another ticket in ${cooldown.remainingText}. You can continue communicating through your existing support requests.`,
+                cooldown,
+              };
+              return prev;
+            }
+
+            let selectedProject: StudentProject | undefined;
+            if (input.isProjectRelated && input.projectId) {
+              selectedProject = prev.projects.find(
+                (p) =>
+                  p.id === input.projectId &&
+                  (p.status === "published" ||
+                    p.status === "featured" ||
+                    p.status === "approved" ||
+                    p.ownerId === prev.viewer.id ||
+                    p.members.some((m) => m.id === prev.viewer.id)),
+              );
+              if (!selectedProject) {
+                outcome = {
+                  ok: false,
+                  error: "Selected project is invalid or not accessible to your account.",
+                };
+                return prev;
+              }
+            }
+
+            const nowIso = now.toISOString();
+            const seq = prev.supportTickets.length + 1;
+            const referenceNumber = `BX-SUP-${String(seq).padStart(4, "0")}`;
+            const cleanSubject = sanitizePlainText(input.subject.trim());
+            const cleanDescription = sanitizePlainText(input.description.trim());
+            const ticketId = `ticket-${crypto.randomUUID()}`;
+            const status: SupportTicketStatus = "unchecked";
+
+            const createdTicket: SupportTicket = {
+              id: ticketId,
+              referenceNumber,
+              studentId: prev.viewer.id,
+              studentName: prev.viewer.fullName,
+              studentUsername: prev.viewer.handle,
+              studentEmail: prev.viewer.email,
+              studentRollNumber: prev.viewer.rollNumber,
+              type: input.type,
+              category: input.category,
+              priority: input.priority,
+              departmentCode: input.departmentCode,
+              contactNumber: input.contactNumber.trim(),
+              isProjectRelated: Boolean(input.isProjectRelated && selectedProject),
+              projectId: selectedProject?.id ?? null,
+              projectTitle: selectedProject?.title ?? null,
+              subject: cleanSubject,
+              description: cleanDescription,
+              attachments: input.attachments.slice(0, 2),
+              assignedTo: null,
+              isVerified: false,
+              status,
+              unreadAdminReplyCount: 0,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              messages: [
+                {
+                  id: `tmsg-${crypto.randomUUID()}`,
+                  ticketId,
+                  authorId: prev.viewer.id,
+                  authorName: prev.viewer.fullName,
+                  authorRole: "student",
+                  body: cleanDescription,
+                  attachments: input.attachments.slice(0, 2),
+                  createdAt: nowIso,
+                },
+              ],
+            };
+
+            outcome = { ok: true, ticketId, referenceNumber };
+
+            return {
+              ...prev,
+              supportTickets: [createdTicket, ...prev.supportTickets],
+              notifications: [
+                {
+                  id: `notif-sup-${crypto.randomUUID().slice(0, 8)}`,
+                  type: "support.ticket_created",
+                  title: `Support ticket ${referenceNumber} submitted`,
+                  body: cleanSubject,
+                  href: "/help",
+                  readAt: null,
+                  createdAt: nowIso,
+                },
+                ...prev.notifications,
+              ],
+            };
+          });
+
+          return outcome;
+        } finally {
+          activeSubmissionLocks.delete(student.id);
+        }
+      },
+
+      async sendSupportReply(ticketId, body) {
+        const err = validateReplyMessage(body);
+        if (err) return { ok: false, error: err };
+
+        const currentState = loadFromStorage();
+        if (currentState.authMode === "supabase") {
+          const res = await fetch(`/api/support/tickets/${encodeURIComponent(ticketId)}/reply`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ body }),
+          });
+          const result = (await res.json()) as { ok: boolean; error?: string };
+          if (!res.ok || !result.ok) {
+            return { ok: false, error: result.error ?? "Failed to send reply." };
+          }
+          await actions.refreshPortalData();
+          return { ok: true };
+        }
+
+        let outcome: { ok: true } | { ok: false; error: string } = {
+          ok: false,
+          error: "Ticket not found.",
+        };
+
+        commitState((prev) => {
+          const target = prev.supportTickets.find((t) => t.id === ticketId);
+          if (!target || target.studentId !== prev.viewer.id) {
+            outcome = { ok: false, error: "Support ticket not found or unauthorized." };
+            return prev;
+          }
+          if (target.status === "closed") {
+            outcome = {
+              ok: false,
+              error: "This ticket is closed and no longer accepts replies.",
+            };
+            return prev;
+          }
+
+          const nowIso = new Date().toISOString();
+          const cleanBody = sanitizePlainText(body.trim());
+          const newMessage = {
+            id: `tmsg-${crypto.randomUUID()}`,
+            ticketId,
+            authorId: prev.viewer.id,
+            authorName: prev.viewer.fullName,
+            authorRole: "student" as const,
+            body: cleanBody,
+            createdAt: nowIso,
+          };
+
+          outcome = { ok: true };
+          return {
+            ...prev,
+            supportTickets: prev.supportTickets.map((t) =>
+              t.id === ticketId
+                ? {
+                    ...t,
+                    updatedAt: nowIso,
+                    unreadAdminReplyCount: 0,
+                    messages: [...t.messages, newMessage],
+                  }
+                : t,
+            ),
+          };
+        });
+
+        return outcome;
+      },
+
+      markSupportTicketRead(ticketId) {
+        const currentState = loadFromStorage();
+        if (currentState.authMode === "supabase") {
+          void fetch(`/api/support/tickets/${encodeURIComponent(ticketId)}/read`, {
+            method: "POST",
+          });
+        }
+        commitState((prev) => ({
+          ...prev,
+          supportTickets: prev.supportTickets.map((t) =>
+            t.id === ticketId && t.studentId === prev.viewer.id && t.unreadAdminReplyCount > 0
+              ? { ...t, unreadAdminReplyCount: 0 }
+              : t,
+          ),
+        }));
+      },
+
+      async signOut() {
+        const currentState = loadFromStorage();
+        if (currentState.authMode === "supabase") {
+          await fetch("/api/auth/logout", { method: "POST" });
+        }
         commitState((prev) => ({ ...prev, signedOut: true }));
       },
 
@@ -780,7 +1151,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
 
       resetDemoData() {
         const fresh = createInitialState();
-        memoryState = fresh;
+        memoryState = { ...fresh, authLoading: false };
         if (typeof window !== "undefined") {
           window.localStorage.removeItem(STORAGE_KEY);
         }
@@ -790,19 +1161,75 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
     [],
   );
 
+  useEffect(() => {
+    void actions.refreshPortalData();
+  }, [actions]);
+
+  // Subscribe to Supabase Realtime updates on support tickets & messages
+  useEffect(() => {
+    if (state.authMode !== "supabase" || state.signedOut || !state.viewer.id) return;
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`student-support-${state.viewer.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "support_tickets",
+          filter: `student_id=eq.${state.viewer.id}`,
+        },
+        () => {
+          void actions.refreshPortalData();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "ticket_messages",
+        },
+        () => {
+          void actions.refreshPortalData();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [state.authMode, state.signedOut, state.viewer.id, actions]);
+
+  const supportCatalogProjects = useMemo(() => {
+    const seen = new Set<string>();
+    return state.projects.filter((p) => {
+      if (seen.has(p.id)) return false;
+      seen.add(p.id);
+      const isPublished =
+        p.status === "published" || p.status === "featured" || p.status === "approved";
+      const isMine =
+        p.ownerId === state.viewer.id || p.members.some((m) => m.id === state.viewer.id);
+      return isPublished || isMine;
+    });
+  }, [state.projects, state.viewer.id]);
+
   const value = useMemo<StoreContextValue>(
     () => ({
       state,
       taxonomy: {
-        departments: DEPARTMENTS,
+        departments: state.departments,
         categories: CATEGORY_TAGS,
         techStacks: TECH_STACKS,
         profileSkills: PROFILE_SKILLS,
       },
+      supportCatalogProjects,
       faqs: INITIAL_FAQS,
       actions,
     }),
-    [state, actions],
+    [state, supportCatalogProjects, actions],
   );
 
   return <StudentStoreContext.Provider value={value}>{children}</StudentStoreContext.Provider>;

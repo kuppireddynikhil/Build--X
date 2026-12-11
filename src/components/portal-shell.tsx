@@ -21,14 +21,21 @@ import { useStudentStore } from "@/lib/student-store";
 import { initials } from "@/lib/utils";
 import { ArrowRight, FilePlus2, LogOut, Search, Sparkles, UserRound } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
+const AUTH_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
+
 export function PortalShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const router = useRouter();
   const { state, actions } = useStudentStore();
   const [searchQuery, setSearchQuery] = useState("");
   const user = state.viewer;
+
+  if (AUTH_ROUTES.has(pathname)) {
+    return <>{children}</>;
+  }
 
   if (state.signedOut) {
     return (
@@ -47,17 +54,32 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               exploring projects and managing drafts.
             </p>
           </div>
-          <Button
-            type="button"
-            className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white"
-            onClick={() => {
-              actions.signInBack();
-              router.push("/");
-              toast.success(`Signed in as ${user.fullName}`);
-            }}
-          >
-            Enter Student Portal <ArrowRight className="size-4" aria-hidden />
-          </Button>
+          <div className="grid gap-2.5">
+            {state.authMode === "supabase" ? (
+              <Button asChild className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white">
+                <Link href="/login">
+                  Login to Student Portal <ArrowRight className="size-4" aria-hidden />
+                </Link>
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white"
+                  onClick={() => {
+                    actions.signInBack();
+                    router.push("/");
+                    toast.success(`Signed in as ${user.fullName}`);
+                  }}
+                >
+                  Enter Student Portal <ArrowRight className="size-4" aria-hidden />
+                </Button>
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/login">Go to Login Page</Link>
+                </Button>
+              </>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -196,9 +218,12 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onClick={() => {
-                    actions.signOut();
+                  onClick={async () => {
+                    await actions.signOut();
                     toast.success("Signed out.");
+                    if (state.authMode === "supabase") {
+                      router.push("/login");
+                    }
                   }}
                 >
                   <LogOut className="size-4" aria-hidden /> Log out

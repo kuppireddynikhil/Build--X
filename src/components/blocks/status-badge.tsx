@@ -1,4 +1,4 @@
-﻿import * as React from "react";
+import * as React from "react";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
 
 /**
@@ -30,6 +30,10 @@ const STATUS_VARIANTS: Record<string, BadgeVariant> = {
   // ticket_status
   open: "info",
   pending: "warning",
+  unchecked: "muted",
+  unassigned: "warning",
+  under_verification: "info",
+  in_progress: "info",
   closed: "muted",
   resolved: "success",
   // certificates

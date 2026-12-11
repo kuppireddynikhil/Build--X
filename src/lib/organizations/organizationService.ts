@@ -7,22 +7,50 @@ export const ORGANIZATION_API = {
   events: (id: string) => `/api/organizations/${id}/events`,
 };
 
-function delay<T>(value: T): Promise<T> {
-  return new Promise((resolve) => window.setTimeout(() => resolve(value), 350));
+async function fetchCatalog(): Promise<{
+  organizations: Organization[];
+  events: OrganizationEvent[];
+}> {
+  try {
+    const res = await fetch(ORGANIZATION_API.organizations, { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        organizations?: Organization[];
+        events?: OrganizationEvent[];
+      };
+      if (Array.isArray(data.organizations) && data.organizations.length > 0) {
+        return {
+          organizations: data.organizations,
+          events: Array.isArray(data.events) ? data.events : [],
+        };
+      }
+    }
+  } catch {
+    // Fallback to static catalog if API request fails
+  }
+  return {
+    organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
+    events: MOCK_EVENTS,
+  };
 }
 
 export const organizationService = {
   async getOrganizations(): Promise<Organization[]> {
-    return delay(MOCK_ORGANIZATIONS.filter((organization) => organization.status === "approved"));
+    const { organizations } = await fetchCatalog();
+    return organizations.filter((organization) => organization.status === "approved");
   },
   async getOrganizationById(id: string): Promise<Organization | null> {
-    return delay(
-      MOCK_ORGANIZATIONS.find(
-        (organization) => organization.id === id && organization.status === "approved",
-      ) ?? null,
+    const { organizations } = await fetchCatalog();
+    return (
+      organizations.find(
+        (organization) =>
+          (organization.id === id || organization.slug === id) &&
+          organization.status === "approved",
+      ) ?? null
     );
   },
   async getOrganizationEvents(organizationId: string): Promise<OrganizationEvent[]> {
-    return delay(MOCK_EVENTS.filter((event) => event.organizationId === organizationId));
+    const { events } = await fetchCatalog();
+    return events.filter((event) => event.organizationId === organizationId);
   },
 };

@@ -1,17 +1,10 @@
 "use client";
 
-import { ChevronRight, PanelLeft, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, Menu, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 
@@ -33,8 +26,6 @@ export type NavItem = {
   children?: NavSubItem[];
 };
 export type NavGroup = { label: string; items: NavItem[] };
-
-const STORAGE_KEY = "bx:sidebar-collapsed";
 
 function bestActiveHref(pathname: string, groups: NavGroup[]) {
   let best: string | null = null;
@@ -67,6 +58,8 @@ function SidebarNav({
 }) {
   const pathname = usePathname();
   const activeHref = bestActiveHref(pathname, groups);
+  const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>({});
+
   return (
     <nav aria-label="Main" className="flex flex-col gap-5 px-2 py-3">
       {groups.map((group) => (
@@ -79,54 +72,56 @@ function SidebarNav({
             <span className="bg-sidebar-border mx-auto mb-1 h-px w-6" aria-hidden />
           )}
           {group.items.map((item) => {
-            const active =
-              activeHref === item.href ||
-              (item.children?.some((c) => c.href === activeHref) ?? false);
+            const childActive = item.children?.some((c) => c.href === activeHref) ?? false;
+            const active = activeHref === item.href || childActive;
 
             if (item.children?.length) {
-              const trigger = (
-                <button
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm transition-colors",
-                    active && "bg-sidebar-accent text-sidebar-foreground font-medium",
-                    collapsed && "justify-center px-0",
-                  )}
-                >
-                  <item.icon className="size-4 shrink-0" aria-hidden />
-                  {!collapsed ? (
-                    <>
-                      <span className="truncate">{item.title}</span>
-                      <ChevronRight
-                        className="text-muted-foreground ml-auto size-3.5"
-                        aria-hidden
-                      />
-                    </>
-                  ) : (
-                    <span className="sr-only">{item.title}</span>
-                  )}
-                </button>
-              );
-
+              const isExpanded = openGroups[item.href] ?? childActive;
               return (
-                <DropdownMenu key={item.href}>
-                  <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    side={onNavigate ? "bottom" : "right"}
-                    align="start"
-                    className="w-48"
+                <div key={item.href} className="flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() =>
+                      setOpenGroups((prev) => ({ ...prev, [item.href]: !isExpanded }))
+                    }
+                    className={cn(
+                      "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-sm transition-colors",
+                      active && "bg-sidebar-accent text-sidebar-foreground font-medium",
+                    )}
                   >
-                    {item.children.map((sub) => (
-                      <DropdownMenuItem key={sub.href} asChild>
-                        <Link href={sub.href} onClick={onNavigate}>
-                          {sub.icon ? <sub.icon className="size-4" aria-hidden /> : null}
-                          {sub.title}
-                        </Link>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    <item.icon className="size-4 shrink-0" aria-hidden />
+                    <span className="truncate">{item.title}</span>
+                    {isExpanded ? (
+                      <ChevronDown className="text-muted-foreground ml-auto size-3.5" aria-hidden />
+                    ) : (
+                      <ChevronRight className="text-muted-foreground ml-auto size-3.5" aria-hidden />
+                    )}
+                  </button>
+                  {isExpanded ? (
+                    <div className="border-sidebar-border ml-4 flex flex-col gap-0.5 border-l pl-2">
+                      {item.children.map((sub) => {
+                        const subActive = activeHref === sub.href;
+                        return (
+                          <Link
+                            key={sub.href}
+                            href={sub.href}
+                            onClick={onNavigate}
+                            aria-current={subActive ? "page" : undefined}
+                            className={cn(
+                              "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground flex h-8 items-center gap-2 rounded-md px-2 text-sm transition-colors",
+                              subActive && "bg-sidebar-accent text-sidebar-foreground font-medium",
+                            )}
+                          >
+                            {sub.icon ? <sub.icon className="size-3.5 shrink-0" aria-hidden /> : null}
+                            <span className="truncate">{sub.title}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
               );
             }
 
@@ -171,8 +166,8 @@ function SidebarNav({
 }
 
 /**
- * Application shell: collapsible sidebar (desktop), drawer (mobile), sticky topbar.
- * `brand` and `topbar` are slots so each app controls its own content.
+ * Application shell: left navigation is hidden initially so pages occupy the
+ * full width, and opens on hover or click of the menu icon.
  */
 export function AppShell({
   brand,
@@ -187,39 +182,29 @@ export function AppShell({
   sidebarFooter?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const closeTimerRef = React.useRef<number | null>(null);
 
-  const collapsed = React.useSyncExternalStore(
-    (onStoreChange) => {
-      if (typeof window === "undefined") return () => {};
-      const handler = () => onStoreChange();
-      window.addEventListener("storage", handler);
-      window.addEventListener("buildx-sidebar-toggle", handler);
-      return () => {
-        window.removeEventListener("storage", handler);
-        window.removeEventListener("buildx-sidebar-toggle", handler);
-      };
-    },
-    () => {
-      if (typeof window === "undefined") return false;
-      try {
-        return window.localStorage.getItem(STORAGE_KEY) === "1";
-      } catch {
-        return false;
-      }
-    },
-    () => false,
-  );
-
-  const toggle = () => {
-    try {
-      const next = !collapsed;
-      window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
-      window.dispatchEvent(new Event("buildx-sidebar-toggle"));
-    } catch {
-      /* ignore */
+  const cancelScheduledClose = React.useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
-  };
+  }, []);
+
+  const scheduleHoverClose = React.useCallback(() => {
+    cancelScheduledClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      setMenuOpen(false);
+    }, 180);
+  }, [cancelScheduledClose]);
+
+  const closeMenu = React.useCallback(() => {
+    cancelScheduledClose();
+    setMenuOpen(false);
+  }, [cancelScheduledClose]);
+
+  React.useEffect(() => () => cancelScheduledClose(), [cancelScheduledClose]);
 
   return (
     <div className="bg-background flex min-h-svh w-full">
@@ -229,62 +214,56 @@ export function AppShell({
       >
         Skip to content
       </a>
+
+      {/* Auto-hide left overlay sidebar (opens on hover/tap of triple-line menu icon) */}
       <aside
+        aria-label="Sidebar navigation"
+        onMouseEnter={cancelScheduledClose}
+        onMouseLeave={scheduleHoverClose}
         className={cn(
-          "border-sidebar-border bg-sidebar sticky top-0 hidden h-svh shrink-0 flex-col border-r transition-[width] duration-200 md:flex",
-          collapsed ? "w-14" : "w-60",
+          "border-sidebar-border bg-sidebar shadow-overlay fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r transition-transform duration-200 ease-out",
+          menuOpen ? "translate-x-0" : "pointer-events-none -translate-x-full",
         )}
       >
-        <div
-          className={cn(
-            "border-sidebar-border flex h-14 items-center border-b px-3",
-            collapsed && "justify-center px-0",
-          )}
-        >
-          {collapsed ? null : brand}
+        <div className="border-sidebar-border flex h-14 items-center border-b px-4">
+          {brand}
         </div>
         <div className="flex-1 overflow-y-auto">
-          <SidebarNav groups={nav} collapsed={collapsed} />
+          <SidebarNav groups={nav} collapsed={false} onNavigate={closeMenu} />
         </div>
-        {sidebarFooter && !collapsed ? (
+        {sidebarFooter ? (
           <div className="border-sidebar-border border-t p-3">{sidebarFooter}</div>
         ) : null}
       </aside>
 
-      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="bg-sidebar w-64 p-0">
-          <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <div className="border-sidebar-border flex h-14 items-center border-b px-3">{brand}</div>
-          <SidebarNav groups={nav} collapsed={false} onNavigate={() => setMobileOpen(false)} />
-        </SheetContent>
-      </Sheet>
-
       <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
-        <header className="bg-background/80 sticky top-0 z-20 flex h-14 items-center gap-2 border-b px-3 backdrop-blur md:px-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden"
-            aria-label="Open navigation"
-            onClick={() => setMobileOpen(true)}
-          >
-            <PanelLeft />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden md:inline-flex"
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            onClick={toggle}
-          >
-            <PanelLeft />
-          </Button>
+        <header className="bg-background/85 sticky top-0 z-20 flex h-14 items-center gap-3 border-b px-3 backdrop-blur md:px-5">
+          <div className="flex items-center gap-2.5">
+            {!menuOpen ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Open navigation menu"
+                aria-expanded={false}
+                onMouseEnter={() => {
+                  cancelScheduledClose();
+                  setMenuOpen(true);
+                }}
+                onMouseLeave={scheduleHoverClose}
+                onClick={() => {
+                  cancelScheduledClose();
+                  setMenuOpen(true);
+                }}
+              >
+                <Menu />
+              </Button>
+            ) : null}
+            {brand}
+          </div>
           <div className="flex min-w-0 flex-1 items-center gap-2">{topbar}</div>
         </header>
-        <main
-          id="main"
-          className="mx-auto w-full max-w-[1360px] min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8"
-        >
+        <main id="main" className="w-full min-w-0 flex-1 px-4 py-6 md:px-8 lg:px-10">
           {children}
         </main>
       </div>

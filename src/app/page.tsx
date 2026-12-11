@@ -2,8 +2,6 @@
 
 import { StatCard } from "@/components/blocks/stat-card";
 import { EmptyState } from "@/components/blocks/states";
-import { StatusBadge } from "@/components/blocks/status-badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,17 +14,16 @@ import {
 import { ExploreFilters, type ExploreFilterState } from "@/components/explore-filters";
 import { PortalProjectCard } from "@/components/portal-project-card";
 import { useStudentStore } from "@/lib/student-store";
-import { formatDate, formatDateTime, initials, slugify, timeAgo } from "@/lib/utils";
+import { formatDate, formatDateTime, slugify } from "@/lib/utils";
 import {
   ArrowRight,
   Award,
-  Bell,
   CalendarDays,
   Clock,
   Compass,
-  FileEdit,
   FilePlus2,
   FolderKanban,
+  Headset,
   LifeBuoy,
   MessageSquare,
   Plus,
@@ -63,10 +60,6 @@ export default function HomePage() {
   const underReviewCount = myProjects.filter((p) =>
     ["submitted", "under_review"].includes(p.status),
   ).length;
-  const savedDrafts = myProjects.filter(
-    (p) => p.status === "draft" || p.status === "revision_required",
-  );
-  const savedDraft = savedDrafts[0];
 
   const verifiedAll = useMemo(
     () => state.projects.filter((p) => p.status === "published" || p.status === "featured"),
@@ -90,11 +83,11 @@ export default function HomePage() {
   }, [verifiedAll, filters]);
 
   const followingCount = state.peers.filter((p) => p.isFollowing).length;
-  const latestCert = state.certificates[0];
   const firstName = state.viewer.fullName.trim().split(/\s+/)[0] || "Maker";
 
   return (
     <div className="grid min-w-0 gap-6">
+      {/* Welcome Banner */}
       <section className="relative min-w-0 overflow-hidden rounded-2xl border bg-gradient-to-r from-[var(--hero-from)] via-[var(--hero-via)] to-[var(--hero-to)] p-6 text-white shadow-sm sm:p-8">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -118,8 +111,8 @@ export default function HomePage() {
               Welcome back, {firstName}!
             </h1>
             <p className="max-w-xl text-sm leading-relaxed text-white/85 sm:text-base">
-              Browse verified student builds across campus, resume your in-progress drafts, or
-              submit a new project for Admin Verification.
+              Browse verified student builds across campus, explore upcoming events, or submit a
+              new project for Admin Verification.
             </p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <Button
@@ -181,6 +174,7 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Projects Overview Containers */}
       <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <StatCard label="My Projects" value={myProjects.length} icon={FolderKanban} />
         <StatCard label="Verified / Published" value={liveCount} icon={Rocket} />
@@ -189,287 +183,220 @@ export default function HomePage() {
         <StatCard label="Earned Certificates" value={state.certificates.length} icon={Award} />
       </div>
 
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="grid min-w-0 content-start gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight">Verified Projects</h2>
-              <p className="text-muted-foreground text-sm">
-                Approved and published student projects across campus.
-              </p>
-            </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/explore">
-                View all <ArrowRight className="size-4" aria-hidden />
-              </Link>
-            </Button>
+      {/* Verified Projects Section (Full Width) */}
+      <section aria-labelledby="verified-projects-heading" className="grid min-w-0 gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="verified-projects-heading" className="text-lg font-semibold tracking-tight">
+              Verified Projects
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              Approved and published student projects across campus.
+            </p>
           </div>
-
-          <ExploreFilters
-            showKindAndSort={false}
-            departments={taxonomy.departments.map((d) => ({
-              value: d.code,
-              label: `${d.code} — ${d.name}`,
-            }))}
-            categories={taxonomy.categories.map((c) => ({ value: c.slug, label: c.name }))}
-            techStacks={taxonomy.techStacks.map((t) => ({ value: t.slug, label: t.name }))}
-            value={filters}
-            onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-          />
-
-          {showcaseItems.length === 0 ? (
-            <EmptyState
-              icon={SearchX}
-              title="No verified projects match"
-              description="Try another filter or explore all projects."
-              action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setFilters({ q: "", department: "", category: "", tech: "", kind: "", sort: "newest" })
-                  }
-                >
-                  Clear filters
-                </Button>
-              }
-            />
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {showcaseItems.map((project) => (
-                <PortalProjectCard key={project.id} project={project} />
-              ))}
-            </div>
-          )}
-
-          <section aria-labelledby="saved-drafts-heading" className="grid gap-4 border-t pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 id="saved-drafts-heading" className="text-lg font-semibold tracking-tight">
-                  Saved Drafts ({savedDrafts.length})
-                </h2>
-                <p className="text-muted-foreground text-sm">
-                  Projects saved as drafts or awaiting updates — pick up and submit anytime.
-                </p>
-              </div>
-              <Button asChild variant="ghost" size="sm">
-                <Link href="/projects">
-                  Your Projects <ArrowRight className="size-4" aria-hidden />
-                </Link>
-              </Button>
-            </div>
-
-            {savedDrafts.length === 0 ? (
-              <Card className="border-dashed">
-                <CardContent className="flex flex-col items-start justify-between gap-3 py-5 sm:flex-row sm:items-center">
-                  <div>
-                    <p className="text-sm font-medium">No saved project drafts</p>
-                    <p className="text-muted-foreground text-xs">
-                      Start a project and save it as a draft while you gather screenshots and team
-                      invites.
-                    </p>
-                  </div>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href="/projects/new">Start a draft</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <ul className="grid gap-3">
-                {savedDrafts.map((draft) => (
-                  <li
-                    key={draft.id}
-                    className="bg-card shadow-card flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                          href={`/projects/${draft.id}`}
-                          className="truncate font-semibold hover:underline"
-                        >
-                          {draft.title}
-                        </Link>
-                        <StatusBadge status={draft.status} />
-                        <Badge variant="secondary">{draft.departmentCode}</Badge>
-                      </div>
-                      <p className="text-muted-foreground line-clamp-1 text-sm">{draft.tagline}</p>
-                      <p className="text-muted-foreground text-xs">
-                        {draft.members[0]?.roleLabel ?? "Author"} · Updated {timeAgo(draft.updatedAt)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
-                      <Button asChild size="sm" variant="outline">
-                        <Link href={`/projects/${draft.id}`}>Review</Link>
-                      </Button>
-                      <Button asChild size="sm">
-                        <Link href={`/projects/${draft.id}/edit`}>
-                          Continue <ArrowRight className="size-3.5" aria-hidden />
-                        </Link>
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/explore">
+              View all <ArrowRight className="size-4" aria-hidden />
+            </Link>
+          </Button>
         </div>
 
-        <aside className="grid min-w-0 content-start gap-5 sm:grid-cols-2 xl:grid-cols-1">
-          <Card className="sm:col-span-2 xl:col-span-1">
-            <CardContent className="flex items-center gap-3 pt-5">
-              <Avatar className="size-11">
-                {state.viewer.avatarUrl ? <AvatarImage src={state.viewer.avatarUrl} alt="" /> : null}
-                <AvatarFallback>{initials(state.viewer.fullName)}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{state.viewer.fullName}</p>
-                <p className="text-muted-foreground truncate text-xs">
-                  @{state.viewer.handle} · {state.viewer.departmentCode}
-                </p>
-              </div>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/profile">Profile</Link>
-              </Button>
-            </CardContent>
-          </Card>
+        <ExploreFilters
+          showKindAndSort={false}
+          departments={taxonomy.departments.map((d) => ({
+            value: d.code,
+            label: `${d.code} — ${d.name}`,
+          }))}
+          categories={taxonomy.categories.map((c) => ({ value: c.slug, label: c.name }))}
+          techStacks={taxonomy.techStacks.map((t) => ({ value: t.slug, label: t.name }))}
+          value={filters}
+          onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+        />
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Quick Actions</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              <Button asChild variant="outline" className="justify-start">
-                <Link href="/projects/new">
-                  <FilePlus2 className="size-4" aria-hidden /> Upload a Project
-                </Link>
+        {showcaseItems.length === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title="No verified projects match"
+            description="Try another filter or explore all projects."
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setFilters({ q: "", department: "", category: "", tech: "", kind: "", sort: "newest" })
+                }
+              >
+                Clear filters
               </Button>
-              <Button asChild variant="outline" className="justify-start">
-                <Link href="/projects">
-                  <FolderKanban className="size-4" aria-hidden /> Your Projects
-                </Link>
-              </Button>
-              <Button asChild variant="outline" className="justify-start">
-                <Link href="/guidance">
-                  <LifeBuoy className="size-4" aria-hidden /> Request Guidance
-                </Link>
-              </Button>
-            </CardContent>
-          </Card>
+            }
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {showcaseItems.map((project) => (
+              <PortalProjectCard key={project.id} project={project} />
+            ))}
+          </div>
+        )}
+      </section>
 
-          {savedDraft ? (
-            <Card className="border-primary/25 bg-primary/5">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <FileEdit className="text-primary size-4" aria-hidden />
-                  Continue Saved Draft
-                </CardTitle>
-                <CardDescription>Pick up where you left off.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3">
+      {/* Upcoming Events (Placed below Verified Projects) */}
+      <section aria-labelledby="upcoming-events-heading" className="grid min-w-0 gap-4 border-t pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="upcoming-events-heading" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <CalendarDays className="text-primary size-5" aria-hidden />
+              Upcoming Events
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              Workshops, hackathons, and campus demo days open for RSVP.
+            </p>
+          </div>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/events">
+              View all <ArrowRight className="size-4" aria-hidden />
+            </Link>
+          </Button>
+        </div>
+
+        {state.events.length === 0 ? (
+          <EmptyState
+            icon={CalendarDays}
+            title="No upcoming events"
+            description="Check back soon for upcoming workshops and campus showcases."
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {state.events.slice(0, 3).map((ev) => (
+              <Card key={ev.id} className="hover:border-accent-brand/40 transition-colors">
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="secondary" className="capitalize">
+                      {ev.type.replace("_", " ")}
+                    </Badge>
+                    {ev.myRegistration?.status === "registered" ? (
+                      <Badge variant="success">Registered</Badge>
+                    ) : null}
+                  </div>
+                  <CardTitle className="mt-2 text-base">
+                    <Link href="/events" className="hover:underline">
+                      {ev.title}
+                    </Link>
+                  </CardTitle>
+                  <CardDescription className="line-clamp-2">{ev.summary}</CardDescription>
+                </CardHeader>
+                <CardContent className="text-muted-foreground text-xs">
+                  {formatDateTime(ev.startsAt)}
+                  {ev.venue ? ` · ${ev.venue}` : ev.isOnline ? " · Online" : ""}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Recent Certificates (Placed below Upcoming Events) */}
+      <section aria-labelledby="recent-certificates-heading" className="grid min-w-0 gap-4 border-t pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="recent-certificates-heading" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <Award className="text-primary size-5" aria-hidden />
+              Recent Certificates
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              Your verified Build-X credentials and awards.
+            </p>
+          </div>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/certificates">
+              View all <ArrowRight className="size-4" aria-hidden />
+            </Link>
+          </Button>
+        </div>
+
+        {state.certificates.length === 0 ? (
+          <EmptyState
+            icon={Award}
+            title="No certificates yet"
+            description="Earn verifiable credentials by shipping verified projects and participating in campus events."
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {state.certificates.slice(0, 3).map((cert) => (
+              <Link
+                key={cert.id}
+                href="/certificates"
+                className="bg-card shadow-card hover:border-accent-brand/40 block rounded-xl border p-4 transition-colors"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium">{savedDraft.title}</p>
-                  <StatusBadge status={savedDraft.status} />
+                  <span className="bg-primary/10 text-primary flex size-8 items-center justify-center rounded-lg">
+                    <Award className="size-4" aria-hidden />
+                  </span>
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    {cert.code}
+                  </Badge>
                 </div>
-                <Button asChild size="sm">
-                  <Link href={`/projects/${savedDraft.id}/edit`}>Continue editing</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
+                <p className="mt-3 truncate text-sm font-semibold">{cert.title}</p>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  Issued {formatDate(cert.issuedAt)}
+                  {cert.projectTitle ? ` · ${cert.projectTitle}` : ""}
+                </p>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
 
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2">
-                  <Award className="text-primary size-4" aria-hidden />
-                  Recent Certificate
-                </span>
-                <Link
-                  href="/certificates"
-                  className="text-primary text-xs font-normal hover:underline"
-                >
-                  All
-                </Link>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {latestCert ? (
-                <Link
-                  href="/certificates"
-                  className="hover:bg-accent block rounded-lg border p-3 transition-colors"
-                >
-                  <p className="truncate text-sm font-medium">{latestCert.title}</p>
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    Issued {formatDate(latestCert.issuedAt)} ·{" "}
-                    <span className="font-mono">{latestCert.code}</span>
-                  </p>
-                </Link>
-              ) : null}
-            </CardContent>
-          </Card>
+      {/* Quick Actions (Placed below Recent Certificates) */}
+      <section aria-labelledby="quick-actions-heading" className="grid min-w-0 gap-4 border-t pt-6">
+        <div>
+          <h2 id="quick-actions-heading" className="text-lg font-semibold tracking-tight">
+            Quick Actions
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            Jump straight into building, collaborating, or getting support.
+          </p>
+        </div>
 
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2">
-                  <CalendarDays className="text-primary size-4" aria-hidden />
-                  Upcoming Events
-                </span>
-                <Link href="/events" className="text-primary text-xs font-normal hover:underline">
-                  All
-                </Link>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="grid gap-3 text-sm">
-                {state.events.slice(0, 2).map((e) => (
-                  <li key={e.id} className="rounded-lg border p-3">
-                    <Link href="/events" className="font-medium hover:underline">
-                      {e.title}
-                    </Link>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      {formatDateTime(e.startsAt)}
-                      {e.venue ? ` · ${e.venue}` : e.isOnline ? " · Online" : ""}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2">
-                  <Bell className="text-primary size-4" aria-hidden />
-                  Latest Notifications
-                </span>
-                <Link
-                  href="/notifications"
-                  className="text-primary text-xs font-normal hover:underline"
-                >
-                  Inbox
-                </Link>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="divide-y text-sm">
-                {state.notifications.slice(0, 4).map((n) => (
-                  <li key={n.id} className="py-2.5 first:pt-0 last:pb-0">
-                    <Link href={n.href ?? "/notifications"} className="block hover:underline">
-                      <p className={n.readAt ? "text-muted-foreground" : "font-medium"}>
-                        {n.title}
-                      </p>
-                      <p className="text-muted-foreground text-xs">{timeAgo(n.createdAt)}</p>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        </aside>
-      </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Button asChild variant="outline" className="h-auto justify-start gap-3 p-4">
+            <Link href="/projects/new">
+              <FilePlus2 className="text-accent-brand size-5 shrink-0" aria-hidden />
+              <div className="text-left">
+                <p className="text-sm font-semibold">Upload a Project</p>
+                <p className="text-muted-foreground text-xs font-normal">Submit for verification</p>
+              </div>
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="h-auto justify-start gap-3 p-4">
+            <Link href="/projects">
+              <FolderKanban className="text-accent-brand size-5 shrink-0" aria-hidden />
+              <div className="text-left">
+                <p className="text-sm font-semibold">Your Projects</p>
+                <p className="text-muted-foreground text-xs font-normal">Manage drafts &amp; builds</p>
+              </div>
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="h-auto justify-start gap-3 p-4">
+            <Link href="/guidance">
+              <LifeBuoy className="text-accent-brand size-5 shrink-0" aria-hidden />
+              <div className="text-left">
+                <p className="text-sm font-semibold">Request Guidance</p>
+                <p className="text-muted-foreground text-xs font-normal">Ask campus mentors</p>
+              </div>
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="h-auto justify-start gap-3 p-4">
+            <Link href="/help">
+              <Headset className="text-accent-brand size-5 shrink-0" aria-hidden />
+              <div className="text-left">
+                <p className="text-sm font-semibold">Help &amp; Support</p>
+                <p className="text-muted-foreground text-xs font-normal">Raise a support ticket</p>
+              </div>
+            </Link>
+          </Button>
+        </div>
+      </section>
     </div>
   );
 }

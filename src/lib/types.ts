@@ -35,6 +35,8 @@ export type StudentProfile = {
   rollNumber: string;
   departmentCode: string;
   graduationYear: number;
+  studyYear?: number;
+  phone?: string | null;
   bio: string;
   avatarUrl: string | null;
   githubUrl: string;
@@ -274,6 +276,87 @@ export type SupportSubmission = {
   createdAt: string;
 };
 
+export type SupportTicketType = "student_support" | "team_request";
+
+export type SupportTicketCategory =
+  | "login_problem"
+  | "registration_problem"
+  | "project_uploading_failure"
+  | "file_upload_error"
+  | "technical_problem"
+  | "profile_problem"
+  | "incorrect_project_information"
+  | "approval_question"
+  | "team_membership_issue"
+  | "other";
+
+export type SupportTicketPriority = "low" | "normal" | "high" | "urgent";
+
+export type SupportTicketStatus =
+  | "unchecked"
+  | "unassigned"
+  | "under_verification"
+  | "in_progress"
+  | "resolved"
+  | "closed";
+
+export type SupportTicketAttachment = {
+  id: string;
+  fileName: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  sizeBytes: number;
+  previewUrl: string;
+  storageKey?: string;
+  uploadedAt: string;
+};
+
+export type SupportTicketMessage = {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: "student" | "support" | "admin";
+  body: string;
+  attachments?: SupportTicketAttachment[];
+  isInternal?: boolean;
+  createdAt: string;
+};
+
+export type SupportTicket = {
+  id: string;
+  referenceNumber: string;
+  studentId: string;
+  studentName: string;
+  studentUsername: string;
+  studentEmail: string;
+  studentRollNumber: string;
+  type: SupportTicketType;
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  departmentCode: string;
+  contactNumber: string;
+  isProjectRelated: boolean;
+  projectId: string | null;
+  projectTitle: string | null;
+  subject: string;
+  description: string;
+  attachments: SupportTicketAttachment[];
+  assignedTo: string | null;
+  isVerified: boolean;
+  status: SupportTicketStatus;
+  unreadAdminReplyCount: number;
+  createdAt: string;
+  updatedAt: string;
+  messages: SupportTicketMessage[];
+};
+
+export type DemoAccountPreset = {
+  id: string;
+  label: string;
+  description: string;
+  profile: StudentProfile;
+};
+
 export type OrganizationCategory =
   | "Technical"
   | "Cultural"
@@ -291,6 +374,17 @@ export type OrganizationHeadContact = {
   linkedinUrl: string;
 };
 
+export type OrganizationMemberRole = "lead" | "domain_lead" | "tech_support" | "member";
+
+export type OrganizationTeamMember = {
+  id: string;
+  name: string;
+  role: OrganizationMemberRole;
+  roleTitle: string;
+  email: string;
+  linkedinUrl: string;
+};
+
 export type Organization = {
   id: string;
   name: string;
@@ -303,6 +397,7 @@ export type Organization = {
   objectives: string[];
   activities: string[];
   head: OrganizationHeadContact;
+  teamMembers: OrganizationTeamMember[];
   memberCount: number;
   status: OrganizationStatus;
   createdAt: string;

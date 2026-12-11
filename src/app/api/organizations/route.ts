@@ -1,0 +1,108 @@
+import { NextResponse } from "next/server";
+import { MOCK_EVENTS, MOCK_ORGANIZATIONS } from "@/lib/organizations/organizationMockData";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
+
+export async function GET() {
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({
+      source: "fallback",
+      organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
+      events: MOCK_EVENTS,
+    });
+  }
+
+  const supabase = await createServerSupabaseClient();
+  if (!supabase) {
+    return NextResponse.json({
+      source: "fallback",
+      organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
+      events: MOCK_EVENTS,
+    });
+  }
+
+  const [{ data: orgRows, error: orgErr }, { data: eventRows }] = await Promise.all([
+    supabase
+      .from("organizations")
+      .select("*, organization_members(*)")
+      .eq("status", "approved")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("organization_events")
+      .select("*")
+      .order("event_date", { ascending: true }),
+  ]);
+
+  if (orgErr || !orgRows || orgRows.length === 0) {
+    return NextResponse.json({
+      source: "fallback",
+      organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
+      events: MOCK_EVENTS,
+    });
+  }
+
+  const organizations: Organization[] = orgRows.map((row) => {
+    const members: OrganizationTeamMember[] = Array.isArray(row.organization_members)
+      ? [...row.organization_members]
+          .sort((a: { display_order?: number }, b: { display_order?: number }) => (a.display_order ?? 0) - (b.display_order ?? 0))
+          .map(
+            (m: {
+              id: string;
+              name: string;
+              role: OrganizationTeamMember["role"];
+              role_title: string;
+              email: string;
+              linkedin_url: string;
+            }) => ({
+              id: m.id,
+              name: m.name,
+              role: m.role,
+              roleTitle: m.role_title,
+              email: m.email,
+              linkedinUrl: m.linkedin_url,
+            }),
+          )
+      : [];
+
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      logo: row.logo,
+      coverImage: row.cover_image,
+      category: row.category,
+      shortDescription: row.short_description,
+      description: row.description,
+      objectives: Array.isArray(row.objectives) ? row.objectives : [],
+      activities: Array.isArray(row.activities) ? row.activities : [],
+      head: {
+        name: row.head_name,
+        email: row.head_email,
+        linkedinUrl: row.head_linkedin_url,
+      },
+      teamMembers: members,
+      memberCount: row.member_count ?? 0,
+      status: row.status,
+      createdAt: row.created_at,
+    };
+  });
+
+  const events: OrganizationEvent[] = (eventRows ?? []).map((ev) => ({
+    id: ev.id,
+    organizationId: ev.organization_id,
+    title: ev.title,
+    description: ev.description,
+    image: ev.image ?? null,
+    date: ev.event_date,
+    time: ev.event_time,
+    venue: ev.venue,
+    status: ev.status,
+  }));
+
+  return NextResponse.json({
+    source: "supabase",
+    organizations,
+    events,
+  });
+}
