@@ -1021,4 +1021,130 @@ VALUES
   ('ev-cultural-1', 'org-cultural', 'Aarambh Open Stage', 'An evening of music, poetry, and short performance pieces.', NULL, '2026-12-24', '5:30 PM', 'Central Auditorium', 'upcoming')
 ON CONFLICT (id) DO NOTHING;
 
+-- 10. Dynamic Portal Data: Comments, Follows, Teams, Invites & Guidance Requests
+INSERT INTO public.project_comments (
+  id, project_id, parent_id, author_id, author_name, author_roll_number, author_handle, author_department_code, body, created_at
+)
+VALUES
+  (
+    '00000000-0000-4000-8000-000000003001',
+    '00000000-0000-4000-8000-000000000201',
+    NULL,
+    '00000000-0000-4000-8000-000000000102',
+    'Demo Student Two',
+    'DEMO002',
+    'demo_student_two',
+    'CSM',
+    'Citation latency on timetable queries feels super snappy!',
+    NOW() - interval '2 days'
+  ),
+  (
+    '00000000-0000-4000-8000-000000003002',
+    '00000000-0000-4000-8000-000000000201',
+    '00000000-0000-4000-8000-000000003001',
+    '00000000-0000-4000-8000-000000000101',
+    'Demo Student One',
+    'DEMO001',
+    'demo_student_one',
+    'CSE',
+    'Thanks! Next release adds exam hall lookups too.',
+    NOW() - interval '1 day'
+  )
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.peer_follows (follower_id, following_id)
+VALUES
+  ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000102'),
+  ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000101'),
+  ('00000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-000000000101')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public.teams (id, name, slug, description, department_code, created_by)
+VALUES
+  (
+    '00000000-0000-4000-8000-000000004001',
+    'Campus RAG Builders',
+    'campus-rag-builders',
+    'Interdisciplinary student team shipping Smart Campus Assistant.',
+    'CSE',
+    '00000000-0000-4000-8000-000000000101'
+  ),
+  (
+    '00000000-0000-4000-8000-000000004002',
+    'Edge Telemetry Lab',
+    'edge-telemetry-lab',
+    'Hardware and embedded firmware team for campus energy telemetry.',
+    'ECE',
+    '00000000-0000-4000-8000-000000000103'
+  )
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.team_members (id, team_id, user_id, name, roll_number, role, role_label)
+VALUES
+  ('00000000-0000-4000-8000-000000004101', '00000000-0000-4000-8000-000000004001', '00000000-0000-4000-8000-000000000101', 'Demo Student One', 'DEMO001', 'lead', 'Team Lead'),
+  ('00000000-0000-4000-8000-000000004102', '00000000-0000-4000-8000-000000004001', '00000000-0000-4000-8000-000000000102', 'Demo Student Two', 'DEMO002', 'member', 'ML Engineer'),
+  ('00000000-0000-4000-8000-000000004103', '00000000-0000-4000-8000-000000004002', '00000000-0000-4000-8000-000000000103', 'Demo Student Three', 'DEMO003', 'lead', 'Hardware Lead')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.team_invites (
+  id, team_id, team_name, project_id, project_title, email, invitee_name, role_label, invited_by, invited_by_name, status
+)
+VALUES
+  (
+    '00000000-0000-4000-8000-000000004201',
+    '00000000-0000-4000-8000-000000004002',
+    'Edge Telemetry Lab',
+    '00000000-0000-4000-8000-000000000203',
+    'IoT Energy Monitor',
+    'demo.student.one@svce.edu.in',
+    'Demo Student One',
+    'Dashboard Engineer',
+    '00000000-0000-4000-8000-000000000103',
+    'Demo Student Three',
+    'pending'
+  )
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.guidance_requests (
+  id, number, student_id, subject, department_code, project_id, project_title, abstract, repo_url, status, created_at, updated_at
+)
+VALUES
+  (
+    '00000000-0000-4000-8000-000000005001',
+    101,
+    '00000000-0000-4000-8000-000000000101',
+    'Chunking strategy for multi-column syllabus PDFs',
+    'CSE',
+    '00000000-0000-4000-8000-000000000201',
+    'Smart Campus Assistant',
+    'Seeking mentor advice on preserving credit tables when chunking SVCE regulation PDFs for RAG retrieval.',
+    'https://github.com/buildx-svce/smart-campus-assistant',
+    'open',
+    NOW() - interval '2 days',
+    NOW() - interval '1 day'
+  )
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.guidance_messages (id, guidance_id, author_id, author_name, author_role, body, created_at)
+VALUES
+  (
+    '00000000-0000-4000-8000-000000005101',
+    '00000000-0000-4000-8000-000000005001',
+    '00000000-0000-4000-8000-000000000101',
+    'Demo Student One',
+    'Student',
+    'Seeking mentor advice on preserving credit tables when chunking SVCE regulation PDFs for RAG retrieval.',
+    NOW() - interval '2 days'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005102',
+    '00000000-0000-4000-8000-000000005001',
+    '00000000-0000-4000-8000-000000000901',
+    'Dr. Priya Venkat',
+    'Mentor',
+    'Convert PDF tables to Markdown first with pdfplumber, then keep each table as an atomic chunk with parent heading metadata.',
+    NOW() - interval '1 day'
+  )
+ON CONFLICT (id) DO NOTHING;
+
 COMMIT;

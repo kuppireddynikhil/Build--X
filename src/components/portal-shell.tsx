@@ -3,6 +3,7 @@
 import { AppShell } from "@/components/blocks/app-shell";
 import { CommandMenu } from "@/components/blocks/command-menu";
 import { NotificationBell } from "@/components/blocks/notification-bell";
+import { PageSkeleton } from "@/components/blocks/states";
 import { ThemeToggle } from "@/components/blocks/theme";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,14 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
 
   if (AUTH_ROUTES.has(pathname)) {
     return <>{children}</>;
+  }
+
+  if (state.authLoading) {
+    return (
+      <div className="bg-background min-h-svh w-full p-6 md:p-10">
+        <PageSkeleton rows={6} />
+      </div>
+    );
   }
 
   if (state.signedOut) {

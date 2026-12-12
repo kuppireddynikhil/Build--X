@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
+import { INITIAL_NOTIFICATION_PREFS } from "@/lib/seed-data";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   CampusEvent,
   DepartmentOption,
+  GuidanceReply,
+  GuidanceRequest,
+  NetworkPeer,
+  NotificationPreferenceItem,
   PortalNotification,
+  ProjectInviteItem,
   StudentCertificate,
+  StudentComment,
   StudentProfile,
   StudentProject,
+  StudentTeam,
+  SupportSubmission,
   SupportTicket,
   SupportTicketAttachment,
   SupportTicketMessage,
@@ -36,10 +45,21 @@ export async function GET() {
     profileRes,
     departmentsRes,
     projectsRes,
+    upvotesRes,
+    savedRes,
+    commentsRes,
+    commentLikesRes,
+    peersRes,
+    followsRes,
+    teamsRes,
+    invitesRes,
+    guidanceRes,
     eventsRes,
     regsRes,
     certsRes,
     notifsRes,
+    prefsRes,
+    contactRes,
     ticketsRes,
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
@@ -47,6 +67,26 @@ export async function GET() {
     supabase
       .from("projects")
       .select("*, project_members(*)")
+      .order("updated_at", { ascending: false }),
+    supabase.from("project_upvotes").select("project_id").eq("user_id", user.id),
+    supabase.from("saved_projects").select("project_id").eq("user_id", user.id),
+    supabase.from("project_comments").select("*").order("created_at", { ascending: true }),
+    supabase.from("comment_likes").select("comment_id, user_id"),
+    supabase
+      .from("profiles")
+      .select("id, full_name, roll_number, username, avatar_url, bio, department_code, graduation_year, skills, open_to_collab")
+      .eq("role", "student")
+      .neq("id", user.id),
+    supabase
+      .from("peer_follows")
+      .select("follower_id, following_id")
+      .or(`follower_id.eq.${user.id},following_id.eq.${user.id}`),
+    supabase.from("teams").select("*, team_members(*)").order("created_at", { ascending: false }),
+    supabase.from("team_invites").select("*").order("created_at", { ascending: false }),
+    supabase
+      .from("guidance_requests")
+      .select("*, guidance_messages(*)")
+      .eq("student_id", user.id)
       .order("updated_at", { ascending: false }),
     supabase.from("events").select("*").order("starts_at", { ascending: true }),
     supabase.from("event_registrations").select("*").eq("user_id", user.id),
@@ -57,6 +97,12 @@ export async function GET() {
       .order("issued_at", { ascending: false }),
     supabase
       .from("notifications")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false }),
+    supabase.from("notification_preferences").select("*").eq("user_id", user.id),
+    supabase
+      .from("contact_messages")
       .select("*")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),
@@ -105,6 +151,10 @@ export async function GET() {
     code: d.code,
     name: d.name,
   }));
+  const deptNameByCode = new Map(departments.map((d) => [d.code, d.name]));
+
+  const upvotedProjectIds = new Set((upvotesRes.data ?? []).map((r) => r.project_id));
+  const savedProjectIds = (savedRes.data ?? []).map((r) => r.project_id);
 
   const projects: StudentProject[] = (projectsRes.data ?? []).map((row) => ({
     id: row.id,
@@ -152,7 +202,7 @@ export async function GET() {
       : [],
     achievements: [],
     upvoteCount: row.upvote_count ?? 0,
-    upvotedByMe: false,
+    upvotedByMe: upvotedProjectIds.has(row.id),
     readinessScore: row.readiness_score ?? null,
     verifiedBy: row.verified_by ?? null,
     submittedAt: row.submitted_at ?? null,
@@ -162,6 +212,155 @@ export async function GET() {
     updatedAt: row.updated_at,
     history: [],
     latestReview: null,
+  }));
+
+  // Build threaded commentsByProject
+  const likesByComment = new Map<string, { count: number; likedByMe: boolean }>();
+  for (const like of commentLikesRes.data ?? []) {
+    const entry = likesByComment.get(like.comment_id) ?? { count: 0, likedByMe: false };
+    entry.count += 1;
+    if (like.user_id === user.id) entry.likedByMe = true;
+    likesByComment.set(like.comment_id, entry);
+  }
+
+  const commentNodeMap = new Map<string, StudentComment>();
+  const commentsByProject: Record<string, StudentComment[]> = {};
+  for (const row of commentsRes.data ?? []) {
+    const likeInfo = likesByComment.get(row.id) ?? { count: 0, likedByMe: false };
+    commentNodeMap.set(row.id, {
+      id: row.id,
+      projectId: row.project_id,
+      parentId: row.parent_id ?? null,
+      body: row.body,
+      createdAt: row.created_at,
+      author: {
+        id: row.author_id,
+        name: row.author_name,
+        rollNumber: row.author_roll_number ?? null,
+        handle: row.author_handle ?? null,
+        avatarUrl: null,
+        departmentCode: row.author_department_code ?? null,
+      },
+      likeCount: likeInfo.count,
+      likedByMe: likeInfo.likedByMe,
+      replies: [],
+    });
+  }
+  for (const row of commentsRes.data ?? []) {
+    const node = commentNodeMap.get(row.id);
+    if (!node) continue;
+    if (row.parent_id && commentNodeMap.has(row.parent_id)) {
+      commentNodeMap.get(row.parent_id)!.replies.push(node);
+    } else {
+      if (!commentsByProject[row.project_id]) commentsByProject[row.project_id] = [];
+      commentsByProject[row.project_id].push(node);
+    }
+  }
+
+  // Peers & follows
+  const followingIds = new Set(
+    (followsRes.data ?? []).filter((f) => f.follower_id === user.id).map((f) => f.following_id),
+  );
+  const followerIds = new Set(
+    (followsRes.data ?? []).filter((f) => f.following_id === user.id).map((f) => f.follower_id),
+  );
+  const peers: NetworkPeer[] = (peersRes.data ?? []).map((peer) => ({
+    id: peer.id,
+    fullName: peer.full_name,
+    rollNumber: peer.roll_number ?? "",
+    handle: peer.username,
+    avatarUrl: peer.avatar_url ?? null,
+    bio: peer.bio ?? "",
+    departmentCode: peer.department_code ?? "CSE",
+    departmentName: deptNameByCode.get(peer.department_code ?? "") ?? peer.department_code ?? "Engineering",
+    graduationYear: peer.graduation_year ?? 2027,
+    skills: Array.isArray(peer.skills) ? peer.skills : [],
+    openToCollab: Boolean(peer.open_to_collab),
+    isFollowing: followingIds.has(peer.id),
+    followsYou: followerIds.has(peer.id),
+  }));
+
+  // Teams & Invites
+  const teams: StudentTeam[] = (teamsRes.data ?? []).map((t) => {
+    const members = Array.isArray(t.team_members)
+      ? t.team_members.map(
+          (m: {
+            user_id: string;
+            name: string;
+            roll_number?: string;
+            role: "lead" | "member";
+            role_label?: string;
+          }) => ({
+            id: m.user_id,
+            name: m.name,
+            rollNumber: m.roll_number ?? "",
+            role: m.role,
+            roleLabel: m.role_label ?? "Member",
+          }),
+        )
+      : [];
+    const me = members.find((m: { id: string }) => m.id === user.id);
+    return {
+      id: t.id,
+      name: t.name,
+      slug: t.slug,
+      description: t.description ?? "",
+      departmentCode: t.department_code ?? null,
+      myRole: me?.role ?? "member",
+      members,
+    };
+  });
+
+  const invites: ProjectInviteItem[] = (invitesRes.data ?? []).map((inv) => ({
+    id: inv.id,
+    teamId: inv.team_id,
+    teamName: inv.team_name,
+    projectId: inv.project_id ?? null,
+    projectTitle: inv.project_title ?? null,
+    email: inv.email,
+    inviteeName: inv.invitee_name ?? null,
+    roleLabel: inv.role_label ?? null,
+    invitedByName: inv.invited_by_name,
+    status: inv.status,
+    expiresAt: inv.expires_at,
+  }));
+
+  // Guidance requests
+  const guidanceRequests: GuidanceRequest[] = (guidanceRes.data ?? []).map((g) => ({
+    id: g.id,
+    number: g.number,
+    subject: g.subject,
+    departmentCode: g.department_code,
+    projectId: g.project_id ?? null,
+    projectTitle: g.project_title ?? null,
+    abstract: g.abstract,
+    contactPhone: g.contact_phone ?? null,
+    repoUrl: g.repo_url ?? null,
+    status: g.status,
+    createdAt: g.created_at,
+    updatedAt: g.updated_at,
+    messages: Array.isArray(g.guidance_messages)
+      ? [...g.guidance_messages]
+          .sort(
+            (a: { created_at: string }, b: { created_at: string }) =>
+              new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+          )
+          .map(
+            (m: {
+              id: string;
+              author_name: string;
+              author_role: GuidanceReply["authorRole"];
+              body: string;
+              created_at: string;
+            }) => ({
+              id: m.id,
+              authorName: m.author_name,
+              authorRole: m.author_role,
+              body: m.body,
+              createdAt: m.created_at,
+            }),
+          )
+      : [],
   }));
 
   const regByEvent = new Map(
@@ -207,6 +406,33 @@ export async function GET() {
     href: n.href ?? null,
     readAt: n.read_at ?? null,
     createdAt: n.created_at,
+  }));
+
+  const prefMap = new Map(
+    (prefsRes.data ?? []).map((pr) => [
+      pr.event_type,
+      {
+        eventType: pr.event_type,
+        label: pr.label,
+        description: pr.description,
+        inApp: Boolean(pr.in_app),
+        email: Boolean(pr.email),
+        digest: Boolean(pr.digest),
+      },
+    ]),
+  );
+  const notificationPrefs: NotificationPreferenceItem[] = INITIAL_NOTIFICATION_PREFS.map(
+    (base) => prefMap.get(base.eventType) ?? base,
+  );
+
+  const supportSubmissions: SupportSubmission[] = (contactRes.data ?? []).map((c) => ({
+    id: c.id,
+    number: c.number,
+    name: c.name,
+    email: c.email,
+    role: c.role,
+    message: c.message,
+    createdAt: c.created_at,
   }));
 
   const projectTitleById = new Map(projects.map((pr) => [pr.id, pr.title]));
@@ -303,9 +529,17 @@ export async function GET() {
     viewer,
     departments,
     projects,
+    savedProjectIds,
+    commentsByProject,
+    peers,
+    teams,
+    invites,
+    guidanceRequests,
     events,
     certificates,
     notifications,
+    notificationPrefs,
+    supportSubmissions,
     supportTickets,
   });
 }

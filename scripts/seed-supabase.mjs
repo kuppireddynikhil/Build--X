@@ -938,6 +938,165 @@ async function main() {
   );
   if (orgEvErr) throw orgEvErr;
 
+  // 9. Dynamic Portal Data: Comments, Follows, Teams, Invites & Guidance
+  await admin.from("project_comments").upsert(
+    [
+      {
+        id: "00000000-0000-4000-8000-000000003001",
+        project_id: "00000000-0000-4000-8000-000000000201",
+        parent_id: null,
+        author_id: u2,
+        author_name: "Demo Student Two",
+        author_roll_number: "DEMO002",
+        author_handle: "demo_student_two",
+        author_department_code: "CSM",
+        body: "Citation latency on timetable queries feels super snappy!",
+        created_at: daysAgo(2),
+      },
+      {
+        id: "00000000-0000-4000-8000-000000003002",
+        project_id: "00000000-0000-4000-8000-000000000201",
+        parent_id: "00000000-0000-4000-8000-000000003001",
+        author_id: u1,
+        author_name: "Demo Student One",
+        author_roll_number: "DEMO001",
+        author_handle: "demo_student_one",
+        author_department_code: "CSE",
+        body: "Thanks! Next release adds exam hall lookups too.",
+        created_at: daysAgo(1),
+      },
+    ],
+    { onConflict: "id" },
+  );
+
+  await admin.from("peer_follows").upsert(
+    [
+      { follower_id: u1, following_id: u2 },
+      { follower_id: u2, following_id: u1 },
+      { follower_id: u3, following_id: u1 },
+    ],
+    { onConflict: "follower_id,following_id" },
+  );
+
+  await admin.from("teams").upsert(
+    [
+      {
+        id: "00000000-0000-4000-8000-000000004001",
+        name: "Campus RAG Builders",
+        slug: "campus-rag-builders",
+        description: "Interdisciplinary student team shipping Smart Campus Assistant.",
+        department_code: "CSE",
+        created_by: u1,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000004002",
+        name: "Edge Telemetry Lab",
+        slug: "edge-telemetry-lab",
+        description: "Hardware and embedded firmware team for campus energy telemetry.",
+        department_code: "ECE",
+        created_by: u3,
+      },
+    ],
+    { onConflict: "id" },
+  );
+
+  await admin.from("team_members").upsert(
+    [
+      {
+        id: "00000000-0000-4000-8000-000000004101",
+        team_id: "00000000-0000-4000-8000-000000004001",
+        user_id: u1,
+        name: "Demo Student One",
+        roll_number: "DEMO001",
+        role: "lead",
+        role_label: "Team Lead",
+      },
+      {
+        id: "00000000-0000-4000-8000-000000004102",
+        team_id: "00000000-0000-4000-8000-000000004001",
+        user_id: u2,
+        name: "Demo Student Two",
+        roll_number: "DEMO002",
+        role: "member",
+        role_label: "ML Engineer",
+      },
+      {
+        id: "00000000-0000-4000-8000-000000004103",
+        team_id: "00000000-0000-4000-8000-000000004002",
+        user_id: u3,
+        name: "Demo Student Three",
+        roll_number: "DEMO003",
+        role: "lead",
+        role_label: "Hardware Lead",
+      },
+    ],
+    { onConflict: "id" },
+  );
+
+  await admin.from("team_invites").upsert(
+    [
+      {
+        id: "00000000-0000-4000-8000-000000004201",
+        team_id: "00000000-0000-4000-8000-000000004002",
+        team_name: "Edge Telemetry Lab",
+        project_id: "00000000-0000-4000-8000-000000000203",
+        project_title: "IoT Energy Monitor",
+        email: "demo.student.one@svce.edu.in",
+        invitee_name: "Demo Student One",
+        role_label: "Dashboard Engineer",
+        invited_by: u3,
+        invited_by_name: "Demo Student Three",
+        status: "pending",
+      },
+    ],
+    { onConflict: "id" },
+  );
+
+  await admin.from("guidance_requests").upsert(
+    [
+      {
+        id: "00000000-0000-4000-8000-000000005001",
+        number: 101,
+        student_id: u1,
+        subject: "Chunking strategy for multi-column syllabus PDFs",
+        department_code: "CSE",
+        project_id: "00000000-0000-4000-8000-000000000201",
+        project_title: "Smart Campus Assistant",
+        abstract:
+          "Seeking mentor advice on preserving credit tables when chunking SVCE regulation PDFs for RAG retrieval.",
+        repo_url: "https://github.com/buildx-svce/smart-campus-assistant",
+        status: "open",
+        created_at: daysAgo(2),
+        updated_at: daysAgo(1),
+      },
+    ],
+    { onConflict: "id" },
+  );
+
+  await admin.from("guidance_messages").upsert(
+    [
+      {
+        id: "00000000-0000-4000-8000-000000005101",
+        guidance_id: "00000000-0000-4000-8000-000000005001",
+        author_id: u1,
+        author_name: "Demo Student One",
+        author_role: "Student",
+        body: "Seeking mentor advice on preserving credit tables when chunking SVCE regulation PDFs for RAG retrieval.",
+        created_at: daysAgo(2),
+      },
+      {
+        id: "00000000-0000-4000-8000-000000005102",
+        guidance_id: "00000000-0000-4000-8000-000000005001",
+        author_id: staff,
+        author_name: "Dr. Priya Venkat",
+        author_role: "Mentor",
+        body: "Convert PDF tables to Markdown first with pdfplumber, then keep each table as an atomic chunk with parent heading metadata.",
+        created_at: daysAgo(1),
+      },
+    ],
+    { onConflict: "id" },
+  );
+
   console.log("Seed completed successfully! Test login credentials:");
   for (const u of SEED_USERS) {
     console.log(`  - ${u.role.padEnd(13)} | username: ${u.username.padEnd(18)} | password: ${u.password}`);

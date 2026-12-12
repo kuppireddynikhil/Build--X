@@ -279,6 +279,90 @@ type StoreContextValue = {
   actions: StudentStoreActions;
 };
 
+async function fetchPortalMeAndCommit() {
+  try {
+    const res = await fetch("/api/portal/me", { cache: "no-store" });
+    const data = (await res.json()) as {
+      configured: boolean;
+      authenticated: boolean;
+      viewer?: StudentProfile;
+      departments?: DepartmentOption[];
+      projects?: StudentProject[];
+      savedProjectIds?: string[];
+      commentsByProject?: Record<string, StudentComment[]>;
+      peers?: NetworkPeer[];
+      teams?: StudentTeam[];
+      invites?: ProjectInviteItem[];
+      guidanceRequests?: GuidanceRequest[];
+      events?: CampusEvent[];
+      certificates?: StudentCertificate[];
+      notifications?: PortalNotification[];
+      notificationPrefs?: NotificationPreferenceItem[];
+      supportSubmissions?: SupportSubmission[];
+      supportTickets?: SupportTicket[];
+    };
+
+    if (!data.configured) {
+      commitState((prev) => ({
+        ...prev,
+        authMode: "local",
+        authLoading: false,
+      }));
+      return;
+    }
+
+    if (!data.authenticated || !data.viewer) {
+      commitState((prev) => ({
+        ...prev,
+        authMode: "supabase",
+        authLoading: false,
+        signedOut: true,
+        supportTickets: [],
+        certificates: [],
+        notifications: [],
+      }));
+      return;
+    }
+
+    commitState((prev) => ({
+      ...prev,
+      authMode: "supabase",
+      authLoading: false,
+      signedOut: false,
+      viewer: data.viewer!,
+      departments: data.departments?.length ? data.departments : prev.departments,
+      projects: data.projects ?? [],
+      savedProjectIds: data.savedProjectIds ?? [],
+      commentsByProject: data.commentsByProject ?? {},
+      peers: data.peers ?? [],
+      teams: data.teams ?? [],
+      invites: data.invites ?? [],
+      guidanceRequests: data.guidanceRequests ?? [],
+      events: data.events ?? [],
+      certificates: data.certificates ?? [],
+      notifications: data.notifications ?? [],
+      notificationPrefs: data.notificationPrefs ?? prev.notificationPrefs,
+      supportSubmissions: data.supportSubmissions ?? [],
+      supportTickets: data.supportTickets ?? [],
+    }));
+  } catch {
+    commitState((prev) => ({ ...prev, authLoading: false }));
+  }
+}
+
+function syncSupabaseAction(body: Record<string, unknown>) {
+  if (loadFromStorage().authMode !== "supabase") return;
+  void fetch("/api/portal/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+    .then((res) => (res.ok ? fetchPortalMeAndCommit() : null))
+    .catch(() => {
+      // Keep optimistic UI on transient network errors
+    });
+}
+
 const StudentStoreContext = createContext<StoreContextValue | null>(null);
 
 export function StudentStoreProvider({ children }: { children: React.ReactNode }) {
@@ -396,6 +480,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           return { ...prev, projects, notifications };
         });
 
+        syncSupabaseAction({ action: "saveProject", intent, existingId, input });
         return id;
       },
 
@@ -424,6 +509,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               : p,
           ),
         }));
+        syncSupabaseAction({ action: "submitProject", projectId });
       },
 
       toggleUpvote(projectId) {
@@ -439,6 +525,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             };
           }),
         }));
+        syncSupabaseAction({ action: "toggleUpvote", projectId });
       },
 
       toggleSaveProject(projectId) {
@@ -453,6 +540,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               : [...prev.savedProjectIds, projectId],
           };
         });
+        syncSupabaseAction({ action: "toggleSaveProject", projectId });
         return nextSaved;
       },
 
@@ -493,6 +581,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             },
           };
         });
+        syncSupabaseAction({ action: "addComment", projectId, body, parentId });
       },
 
       toggleCommentLike(projectId, commentId) {
@@ -514,6 +603,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             },
           };
         });
+        syncSupabaseAction({ action: "toggleCommentLike", commentId });
       },
 
       deleteComment(projectId, commentId) {
@@ -533,6 +623,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             },
           };
         });
+        syncSupabaseAction({ action: "deleteComment", commentId });
       },
 
       toggleFollowPeer(targetUserId) {
@@ -545,6 +636,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             return { ...peer, isFollowing: nowFollowing };
           }),
         }));
+        syncSupabaseAction({ action: "toggleFollowPeer", targetUserId });
         return nowFollowing;
       },
 
@@ -573,6 +665,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             ...prev.teams,
           ],
         }));
+        syncSupabaseAction({ action: "createTeam", name, departmentCode, description });
       },
 
       respondInvite(inviteId, decision) {
@@ -618,6 +711,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           }
           return { ...prev, invites: nextInvites, teams: nextTeams };
         });
+        syncSupabaseAction({ action: "respondInvite", inviteId, decision });
       },
 
       revokeInvite(inviteId) {
@@ -625,6 +719,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           ...prev,
           invites: prev.invites.filter((i) => i.id !== inviteId),
         }));
+        syncSupabaseAction({ action: "revokeInvite", inviteId });
       },
 
       sendTeamInvite({ teamId, projectId, email, inviteeName, roleLabel }) {
@@ -650,6 +745,14 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               ...prev.invites,
             ],
           };
+        });
+        syncSupabaseAction({
+          action: "sendTeamInvite",
+          teamId,
+          projectId,
+          email,
+          inviteeName,
+          roleLabel,
         });
       },
 
@@ -702,11 +805,12 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             ],
           };
         });
+        syncSupabaseAction({ action: "createGuidanceRequest", ...input });
         return created;
       },
 
       registerEvent(eventId) {
-        const code = `BX-EVT-2026-${Math.floor(100 + Math.random() * 900)}`;
+        const code = `BX-EVT-2026-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
         commitState((prev) => ({
           ...prev,
           events: prev.events.map((ev) =>
@@ -719,6 +823,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               : ev,
           ),
         }));
+        syncSupabaseAction({ action: "registerEvent", eventId });
         return code;
       },
 
@@ -735,6 +840,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               : ev,
           ),
         }));
+        syncSupabaseAction({ action: "cancelEventRegistration", eventId });
       },
 
       markNotificationRead(id) {
@@ -745,6 +851,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             n.id === id && !n.readAt ? { ...n, readAt: now } : n,
           ),
         }));
+        syncSupabaseAction({ action: "markNotificationRead", id });
       },
 
       markAllNotificationsRead() {
@@ -753,6 +860,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           ...prev,
           notifications: prev.notifications.map((n) => (n.readAt ? n : { ...n, readAt: now })),
         }));
+        syncSupabaseAction({ action: "markAllNotificationsRead" });
       },
 
       updateNotificationPref(eventType, patch) {
@@ -762,6 +870,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             p.eventType === eventType ? { ...p, ...patch } : p,
           ),
         }));
+        syncSupabaseAction({ action: "updateNotificationPref", eventType, patch });
       },
 
       updateProfile(patch) {
@@ -769,6 +878,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           ...prev,
           viewer: { ...prev.viewer, ...patch },
         }));
+        syncSupabaseAction({ action: "updateProfile", patch });
       },
 
       addOrganizationNotification({ title, body, href }) {
@@ -809,62 +919,12 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             supportSubmissions: [submission, ...prev.supportSubmissions],
           };
         });
+        syncSupabaseAction({ action: "createSupportMessage", name, email, role, message });
         return submission;
       },
 
       async refreshPortalData() {
-        try {
-          const res = await fetch("/api/portal/me", { cache: "no-store" });
-          const data = (await res.json()) as {
-            configured: boolean;
-            authenticated: boolean;
-            viewer?: StudentProfile;
-            departments?: DepartmentOption[];
-            projects?: StudentProject[];
-            events?: CampusEvent[];
-            certificates?: StudentCertificate[];
-            notifications?: PortalNotification[];
-            supportTickets?: SupportTicket[];
-          };
-
-          if (!data.configured) {
-            commitState((prev) => ({
-              ...prev,
-              authMode: "local",
-              authLoading: false,
-            }));
-            return;
-          }
-
-          if (!data.authenticated || !data.viewer) {
-            commitState((prev) => ({
-              ...prev,
-              authMode: "supabase",
-              authLoading: false,
-              signedOut: true,
-              supportTickets: [],
-              certificates: [],
-              notifications: [],
-            }));
-            return;
-          }
-
-          commitState((prev) => ({
-            ...prev,
-            authMode: "supabase",
-            authLoading: false,
-            signedOut: false,
-            viewer: data.viewer!,
-            departments: data.departments?.length ? data.departments : prev.departments,
-            projects: data.projects ?? [],
-            events: data.events ?? [],
-            certificates: data.certificates ?? [],
-            notifications: data.notifications ?? [],
-            supportTickets: data.supportTickets ?? [],
-          }));
-        } catch {
-          commitState((prev) => ({ ...prev, authLoading: false }));
-        }
+        await fetchPortalMeAndCommit();
       },
 
       async createSupportTicket(input, files = []) {
