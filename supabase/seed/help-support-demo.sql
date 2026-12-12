@@ -1018,6 +1018,7 @@ INSERT INTO public.organization_events (
 VALUES
   ('ev-robot-1', 'org-robotics', 'Autonomous Line-Follower Challenge', 'Design and tune a self-navigating robot in a timed campus challenge.', '/images/covers/drone.svg', '2026-12-19', '10:00 AM', 'Innovation Lab', 'upcoming'),
   ('ev-robot-2', 'org-robotics', 'ROS2 for Beginners', 'A guided introduction to robot middleware and simulation.', '/images/covers/ai.svg', '2026-11-21', '2:30 PM', 'Seminar Hall 3', 'completed'),
+  ('ev-robot-3', 'org-robotics', 'Robotics Open Lab', 'Drop in to see current student robotics projects and live demonstrations.', '/images/covers/drone.svg', CURRENT_DATE, '10:00 AM - 4:00 PM', 'Innovation Lab', 'ongoing'),
   ('ev-cultural-1', 'org-cultural', 'Aarambh Open Stage', 'An evening of music, poetry, and short performance pieces.', NULL, '2026-12-24', '5:30 PM', 'Central Auditorium', 'upcoming')
 ON CONFLICT (id) DO NOTHING;
 

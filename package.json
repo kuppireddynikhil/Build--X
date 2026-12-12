@@ -9,7 +9,8 @@
     "start": "next start --port 3001",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "seed:supabase": "node scripts/seed-supabase.mjs"
+    "seed:supabase": "node scripts/seed-supabase.mjs",
+    "seed:organization-accounts": "node scripts/seed-organization-accounts.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

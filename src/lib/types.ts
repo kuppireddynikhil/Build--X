@@ -370,8 +370,8 @@ export type OrganizationStatus = "approved" | "pending" | "draft";
 
 export type OrganizationHeadContact = {
   name: string;
-  email: string;
-  linkedinUrl: string;
+  email?: string;
+  linkedinUrl?: string;
 };
 
 export type OrganizationMemberRole = "lead" | "domain_lead" | "tech_support" | "member";
@@ -381,8 +381,11 @@ export type OrganizationTeamMember = {
   name: string;
   role: OrganizationMemberRole;
   roleTitle: string;
-  email: string;
-  linkedinUrl: string;
+  email?: string;
+  linkedinUrl?: string;
+  profileId?: string;
+  branchName?: string;
+  studyYear?: number;
 };
 
 export type Organization = {
@@ -412,6 +415,6 @@ export type OrganizationEvent = {
   date: string;
   time: string;
   venue: string;
-  status: "upcoming" | "completed";
+  status: "upcoming" | "ongoing" | "completed";
 };
 

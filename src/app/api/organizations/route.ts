@@ -42,27 +42,76 @@ export async function GET() {
     });
   }
 
+  const memberEmails = [
+    ...new Set(
+      orgRows.flatMap((row) =>
+        Array.isArray(row.organization_members)
+          ? row.organization_members
+              .map((member: { email?: string }) => member.email?.trim().toLowerCase())
+              .filter((email: string | undefined): email is string => Boolean(email))
+          : [],
+      ),
+    ),
+  ];
+  const supabaseUser = await supabase.auth.getUser();
+  const [profilesRes, departmentsRes] =
+    supabaseUser.data.user && memberEmails.length > 0
+      ? await Promise.all([
+          supabase
+            .from("profiles")
+            .select("id, email, department_code, study_year")
+            .in("email", memberEmails),
+          supabase.from("departments").select("code, name"),
+        ])
+      : [{ data: [], error: null }, { data: [], error: null }];
+
+  if (profilesRes.error || departmentsRes.error) {
+    return NextResponse.json(
+      {
+        error:
+          profilesRes.error?.message ??
+          departmentsRes.error?.message ??
+          "Unable to load organization member profiles.",
+      },
+      { status: 500 },
+    );
+  }
+
+  const departmentNames = new Map(
+    (departmentsRes.data ?? []).map((department) => [department.code, department.name]),
+  );
+  const profilesByEmail = new Map(
+    (profilesRes.data ?? []).map((profile) => [profile.email.toLowerCase(), profile]),
+  );
+
   const organizations: Organization[] = orgRows.map((row) => {
     const members: OrganizationTeamMember[] = Array.isArray(row.organization_members)
       ? [...row.organization_members]
-          .sort((a: { display_order?: number }, b: { display_order?: number }) => (a.display_order ?? 0) - (b.display_order ?? 0))
-          .map(
-            (m: {
+          .sort(
+            (a: { display_order?: number }, b: { display_order?: number }) =>
+              (a.display_order ?? 0) - (b.display_order ?? 0),
+          )
+          .map((m: {
               id: string;
               name: string;
               role: OrganizationTeamMember["role"];
               role_title: string;
               email: string;
-              linkedin_url: string;
-            }) => ({
+            }) => {
+            const profile = profilesByEmail.get(m.email.trim().toLowerCase());
+            const departmentCode = profile?.department_code ?? null;
+            return {
               id: m.id,
               name: m.name,
               role: m.role,
               roleTitle: m.role_title,
-              email: m.email,
-              linkedinUrl: m.linkedin_url,
-            }),
-          )
+              profileId: profile?.id,
+              branchName: departmentCode
+                ? departmentNames.get(departmentCode) ?? departmentCode
+                : undefined,
+              studyYear: profile?.study_year ?? undefined,
+            };
+          })
       : [];
 
     return {
@@ -78,8 +127,6 @@ export async function GET() {
       activities: Array.isArray(row.activities) ? row.activities : [],
       head: {
         name: row.head_name,
-        email: row.head_email,
-        linkedinUrl: row.head_linkedin_url,
       },
       teamMembers: members,
       memberCount: row.member_count ?? 0,

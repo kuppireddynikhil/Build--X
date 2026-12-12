@@ -597,6 +597,17 @@ export const MOCK_EVENTS: OrganizationEvent[] = [
     status: "completed",
   },
   {
+    id: "ev-robot-3",
+    organizationId: "org-robotics",
+    title: "Robotics Open Lab",
+    description: "Drop in to see current student robotics projects and live demonstrations.",
+    image: "/images/covers/drone.svg",
+    date: "2026-12-12",
+    time: "10:00 AM - 4:00 PM",
+    venue: "Innovation Lab",
+    status: "ongoing",
+  },
+  {
     id: "ev-cultural-1",
     organizationId: "org-cultural",
     title: "Aarambh Open Stage",

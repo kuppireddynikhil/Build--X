@@ -17,6 +17,8 @@
 3. **Apply the complete database schema, RLS policies, private storage bucket, and 48-hour RPC**:
    - Open your Supabase **SQL Editor** (or run via `psql` / `supabase db reset`) and execute:
      - `supabase/migrations/20261211000001_help_support_phase2.sql`
+     - `supabase/migrations/20261211000002_dynamic_portal_tables.sql`
+     - `supabase/migrations/20261212000001_organization_event_ongoing.sql`
 
 4. **Seed Supabase Auth users + distinct Projects, Certificates, Events, and Support Tickets**:
    ```bash
@@ -44,6 +46,24 @@ All test accounts use the password **`BuildX2026`** (seeded directly by both `su
 | Support Staff | `demo_support_admin` | `demo.support.admin@svce.edu.in` | `BuildX2026` | CSE | Support reviewer role (`support_staff`) | Responds to student tickets |
 
 > **Single-User Help & Support View:** `/help` displays only the currently authenticated student's profile details, their own raised tickets, and their non-internal conversation messages.
+
+### Organization roster demo accounts (optional)
+
+The organization roster can be provisioned as student accounts without changing or rerunning a database migration. The script reads approved organizations and their existing `organization_members` rows, creates one Supabase Auth user per unique roster email, and inserts matching `profiles` rows. Existing accounts are left unchanged. Newly generated random passwords are written to the gitignored `.organization-demo-credentials.csv` file; store that file securely and delete it when it is no longer needed.
+
+The roster uses institutional email addresses. To prevent accidental account creation for real people, the script requires an explicit confirmation that the roster users are fictional sample identities. In PowerShell, after checking the data and choosing the intended Supabase project:
+
+```powershell
+$env:ALLOW_SYNTHETIC_ORGANIZATION_USERS = "true"
+pnpm seed:organization-accounts
+Remove-Item Env:ALLOW_SYNTHETIC_ORGANIZATION_USERS
+```
+
+New profiles intentionally have no branch/year until those details are available; existing profile details are displayed when the current viewer is allowed to read them. Organization member cards do not expose roster email or LinkedIn links. The organization Projects tab only shows approved, published, or featured projects owned by a listed member account. Explore includes approved projects as well.
+
+### Organization event status
+
+The additive `20261212000001_organization_event_ongoing.sql` migration expands the existing event status constraint to allow `ongoing`; it does not edit or replace previously applied migrations. Apply it after the existing schema migrations. Events appear in the matching Upcoming, Ongoing, or Completed column based on their `organization_events.status` value. The status is explicit (not inferred from event date/time), so update it as event schedules change. The demo SQL seed includes an ongoing event.
 
 ---
 

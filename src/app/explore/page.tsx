@@ -29,7 +29,9 @@ function ExploreContent() {
   const filtered = useMemo(() => {
     const qLower = filters.q.trim().toLowerCase();
     const list = state.projects.filter((p) => {
-      if (p.status !== "published" && p.status !== "featured") return false;
+      if (p.status !== "approved" && p.status !== "published" && p.status !== "featured") {
+        return false;
+      }
       if (filters.department && p.departmentCode !== filters.department) return false;
       if (filters.category && !p.tags.some((t) => t.slug === filters.category)) return false;
       if (filters.tech && !p.techs.some((t) => slugify(t) === filters.tech)) return false;

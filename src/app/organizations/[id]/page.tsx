@@ -7,48 +7,36 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PortalProjectCard } from "@/components/portal-project-card";
 import { organizationService } from "@/lib/organizations/organizationService";
 import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
-import { CalendarDays, CheckCircle2, ExternalLink, Mail, MapPin, Shield, Users } from "lucide-react";
+import { CalendarDays, CheckCircle2, Clock3, MapPin, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useStudentStore } from "@/lib/student-store";
 
-function MemberContactCard({ member }: { member: OrganizationTeamMember }) {
+function MemberCard({ member }: { member: OrganizationTeamMember }) {
+  const branch = member.branchName ?? "Branch not provided";
+  const year = member.studyYear ? `Year ${member.studyYear}` : "Year not provided";
+
   return (
-    <div className="bg-card shadow-card flex flex-col justify-between gap-3 rounded-xl border p-4">
+    <div className="bg-card shadow-card grid gap-2 rounded-xl border p-4">
       <div className="space-y-1">
         <p className="text-sm font-semibold leading-snug">{member.name}</p>
         <p className="text-muted-foreground text-xs">{member.roleTitle}</p>
       </div>
-
-      {/* Single row split into two equal halves: Email & LinkedIn */}
-      <div className="grid grid-cols-2 gap-2 pt-1">
-        <Button asChild variant="outline" size="sm" className="w-full justify-center px-2 text-xs">
-          <a href={`mailto:${member.email}`} title={member.email}>
-            <Mail className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">Email</span>
-          </a>
-        </Button>
-        <Button asChild variant="outline" size="sm" className="w-full justify-center px-2 text-xs">
-          <a
-            href={member.linkedinUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`${member.name} on LinkedIn`}
-          >
-            <ExternalLink className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">LinkedIn</span>
-          </a>
-        </Button>
-      </div>
+      <p className="text-muted-foreground truncate text-xs" title={`${branch} · ${year}`}>
+        {branch} · {year}
+      </p>
     </div>
   );
 }
 
 export default function OrganizationProfilePage() {
   const { id: organizationId } = useParams<{ id: string }>();
+  const { state } = useStudentStore();
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [events, setEvents] = useState<OrganizationEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -127,7 +115,23 @@ export default function OrganizationProfilePage() {
   }
 
   const upcomingEvents = events.filter((event) => event.status === "upcoming");
+  const ongoingEvents = events.filter((event) => event.status === "ongoing");
   const completedEvents = events.filter((event) => event.status === "completed");
+  const eventGroups = [
+    { title: "Upcoming", items: upcomingEvents, icon: CalendarDays },
+    { title: "Ongoing", items: ongoingEvents, icon: Clock3 },
+    { title: "Completed", items: completedEvents, icon: CheckCircle2 },
+  ];
+  const memberProfileIds = new Set(
+    (organization.teamMembers ?? [])
+      .map((member) => member.profileId)
+      .filter((profileId): profileId is string => Boolean(profileId)),
+  );
+  const organizationProjects = state.projects.filter(
+    (project) =>
+      memberProfileIds.has(project.ownerId) &&
+      ["approved", "published", "featured"].includes(project.status),
+  );
 
   const roster = organization.teamMembers?.length
     ? organization.teamMembers
@@ -137,8 +141,6 @@ export default function OrganizationProfilePage() {
           name: organization.head.name,
           role: "lead" as const,
           roleTitle: "Organization Lead",
-          email: organization.head.email,
-          linkedinUrl: organization.head.linkedinUrl,
         },
       ];
 
@@ -182,6 +184,7 @@ export default function OrganizationProfilePage() {
       <Tabs defaultValue="overview" className="gap-5">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="projects">Projects ({organizationProjects.length})</TabsTrigger>
           <TabsTrigger value="events">Events ({events.length})</TabsTrigger>
         </TabsList>
 
@@ -196,6 +199,12 @@ export default function OrganizationProfilePage() {
               <p className="text-muted-foreground text-sm leading-relaxed">
                 {organization.description}
               </p>
+              <a
+                href={`mailto:support@buildxsvce.me?subject=${encodeURIComponent(`Question about ${organization.name}`)}`}
+                className="w-fit text-sm font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
+              >
+                Contact Build-X Support
+              </a>
               <div>
                 <h3 className="mb-2 text-sm font-semibold">Objectives</h3>
                 <ul className="text-muted-foreground grid list-disc gap-1.5 pl-5 text-sm">
@@ -224,7 +233,7 @@ export default function OrganizationProfilePage() {
                 Organization Heads &amp; Team
               </CardTitle>
               <CardDescription>
-                Connect with the club lead, domain leads, technical support lead, and active members.
+                Meet the organization lead, domain leads, technical support lead, and active members.
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-6">
@@ -235,7 +244,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {leads.map((member) => (
-                      <MemberContactCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} />
                     ))}
                   </div>
                 </section>
@@ -248,7 +257,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {domainLeads.map((member) => (
-                      <MemberContactCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} />
                     ))}
                   </div>
                 </section>
@@ -262,7 +271,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {techSupport.map((member) => (
-                      <MemberContactCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} />
                     ))}
                   </div>
                 </section>
@@ -275,7 +284,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {members.map((member) => (
-                      <MemberContactCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} />
                     ))}
                   </div>
                 </section>
@@ -284,56 +293,89 @@ export default function OrganizationProfilePage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="events" className="grid gap-6">
-          {[
-            { title: "Upcoming Events", items: upcomingEvents, icon: CalendarDays },
-            { title: "Completed Events", items: completedEvents, icon: CheckCircle2 },
-          ].map(({ title, items, icon: Icon }) => (
-            <section key={title} className="grid gap-3">
-              <h2 className="flex items-center gap-2 font-semibold">
-                <Icon className="size-4" aria-hidden /> {title}
-              </h2>
-              {items.length === 0 ? (
-                <EmptyState
-                  title={`No ${title.toLowerCase()}`}
-                  description="Organization events will appear here when available."
-                />
-              ) : (
-                <div className="grid gap-3 md:grid-cols-2">
-                  {items.map((event) => (
-                    <Card key={event.id} className="overflow-hidden py-0">
-                      {event.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={event.image} alt="" className="h-36 w-full object-cover" />
-                      ) : null}
-                      <CardHeader className="pt-5">
-                        <CardTitle className="text-base">{event.title}</CardTitle>
-                      </CardHeader>
-                      <CardContent className="grid gap-3 pb-5">
-                        <p className="text-muted-foreground text-sm">{event.description}</p>
-                        <div className="text-muted-foreground grid gap-1.5 text-xs">
-                          <span className="flex items-center gap-1.5">
-                            <CalendarDays className="size-3.5" aria-hidden />
-                            {formatDate(event.date)} · {event.time}
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <MapPin className="size-3.5" aria-hidden />
-                            {event.venue}
-                          </span>
-                        </div>
-                        <Badge
-                          variant={event.status === "upcoming" ? "success" : "secondary"}
-                          className="capitalize"
-                        >
-                          {event.status}
-                        </Badge>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
+        <TabsContent value="events">
+          <div className="grid items-start gap-4 md:grid-cols-3">
+            {eventGroups.map(({ title, items, icon: Icon }) => (
+              <section key={title} className="grid content-start gap-3">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <Icon className="size-4" aria-hidden /> {title} Events ({items.length})
+                </h2>
+                {items.length === 0 ? (
+                  <div className="text-muted-foreground rounded-xl border border-dashed p-5 text-center text-sm">
+                    No {title.toLowerCase()} events.
+                  </div>
+                ) : (
+                  <div className="grid gap-3">
+                    {items.map((event) => (
+                      <Card key={event.id} className="overflow-hidden py-0">
+                        {event.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={event.image} alt="" className="h-36 w-full object-cover" />
+                        ) : null}
+                        <CardHeader className="pt-5">
+                          <CardTitle className="text-base">{event.title}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="grid gap-3 pb-5">
+                          <p className="text-muted-foreground text-sm">{event.description}</p>
+                          <div className="text-muted-foreground grid gap-1.5 text-xs">
+                            <span className="flex items-center gap-1.5">
+                              <CalendarDays className="size-3.5" aria-hidden />
+                              {formatDate(event.date)} · {event.time}
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                              <MapPin className="size-3.5" aria-hidden />
+                              {event.venue}
+                            </span>
+                          </div>
+                          <Badge
+                            variant={
+                              event.status === "upcoming"
+                                ? "success"
+                                : event.status === "ongoing"
+                                  ? "info"
+                                  : "secondary"
+                            }
+                            className="capitalize"
+                          >
+                            {event.status}
+                          </Badge>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="projects" className="grid gap-6">
+          <section className="grid gap-4">
+            <div>
+              <h2 className="font-semibold">Verified organization projects</h2>
+              <p className="text-muted-foreground text-sm">
+                Approved and published projects uploaded by this organization&apos;s listed members.
+              </p>
+            </div>
+            {state.authLoading ? (
+              <Skeleton className="h-56 rounded-xl" />
+            ) : organizationProjects.length === 0 ? (
+              <EmptyState
+                title="No verified projects yet"
+                description={
+                  state.signedOut
+                    ? "Sign in to browse verified projects from organization members."
+                    : "Verified member projects will appear here after they are approved."
+                }
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {organizationProjects.map((project) => (
+                  <PortalProjectCard key={project.id} project={project} />
+                ))}
+              </div>
+            )}
+          </section>
         </TabsContent>
       </Tabs>
     </div>
