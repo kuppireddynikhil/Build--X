@@ -1,5 +1,4 @@
 import type { Organization, OrganizationEvent } from "@/lib/types";
-import { MOCK_EVENTS, MOCK_ORGANIZATIONS } from "./organizationMockData";
 
 export const ORGANIZATION_API = {
   organizations: "/api/organizations",
@@ -11,26 +10,20 @@ async function fetchCatalog(): Promise<{
   organizations: Organization[];
   events: OrganizationEvent[];
 }> {
-  try {
-    const res = await fetch(ORGANIZATION_API.organizations, { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        organizations?: Organization[];
-        events?: OrganizationEvent[];
-      };
-      if (Array.isArray(data.organizations) && data.organizations.length > 0) {
-        return {
-          organizations: data.organizations,
-          events: Array.isArray(data.events) ? data.events : [],
-        };
-      }
-    }
-  } catch {
-    // Fallback to static catalog if API request fails
+  const res = await fetch(ORGANIZATION_API.organizations, { cache: "no-store" });
+  const data = (await res.json().catch(() => null)) as {
+    organizations?: Organization[];
+    events?: OrganizationEvent[];
+    error?: string;
+  } | null;
+
+  if (!res.ok) {
+    throw new Error(data?.error || "Unable to load organizations from database.");
   }
+
   return {
-    organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
-    events: MOCK_EVENTS,
+    organizations: Array.isArray(data?.organizations) ? data.organizations : [],
+    events: Array.isArray(data?.events) ? data.events : [],
   };
 }
 

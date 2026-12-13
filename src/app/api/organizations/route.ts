@@ -1,44 +1,64 @@
 import { NextResponse } from "next/server";
-import { MOCK_EVENTS, MOCK_ORGANIZATIONS } from "@/lib/organizations/organizationMockData";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
 
 export async function GET() {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({
-      source: "fallback",
-      organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
-      events: MOCK_EVENTS,
-    });
+    return NextResponse.json(
+      {
+        source: "error",
+        organizations: [],
+        events: [],
+        error: "Supabase environment variables are not configured in .env.local.",
+      },
+      { status: 503 },
+    );
   }
 
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
-    return NextResponse.json({
-      source: "fallback",
-      organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
-      events: MOCK_EVENTS,
-    });
+    return NextResponse.json(
+      {
+        source: "error",
+        organizations: [],
+        events: [],
+        error: "Supabase client could not be initialized.",
+      },
+      { status: 503 },
+    );
   }
 
-  const [{ data: orgRows, error: orgErr }, { data: eventRows }] = await Promise.all([
-    supabase
-      .from("organizations")
-      .select("*, organization_members(*)")
-      .eq("status", "approved")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("organization_events")
-      .select("*")
-      .order("event_date", { ascending: true }),
-  ]);
+  const [{ data: orgRows, error: orgErr }, { data: eventRows, error: eventsErr }] =
+    await Promise.all([
+      supabase
+        .from("organizations")
+        .select("*, organization_members(*)")
+        .eq("status", "approved")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("organization_events")
+        .select("*")
+        .order("event_date", { ascending: true }),
+    ]);
 
-  if (orgErr || !orgRows || orgRows.length === 0) {
+  if (orgErr || eventsErr) {
+    return NextResponse.json(
+      {
+        source: "error",
+        organizations: [],
+        events: [],
+        error: orgErr?.message ?? eventsErr?.message ?? "Unable to load organizations from Supabase.",
+      },
+      { status: 500 },
+    );
+  }
+
+  if (!orgRows || orgRows.length === 0) {
     return NextResponse.json({
-      source: "fallback",
-      organizations: MOCK_ORGANIZATIONS.filter((o) => o.status === "approved"),
-      events: MOCK_EVENTS,
+      source: "supabase",
+      organizations: [],
+      events: [],
     });
   }
 

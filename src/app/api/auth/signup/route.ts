@@ -5,7 +5,6 @@ import {
   normalizeEmail,
   validateSignUpInput,
 } from "@/lib/auth-config";
-import { DEPARTMENTS } from "@/lib/seed-data";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -81,7 +80,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Verify department exists (auto-seed valid institutional department if DB was not seeded yet)
+  // Verify selected department exists strictly in Supabase public.departments
   const { data: dept, error: deptError } = await supabase
     .from("departments")
     .select("code")
@@ -96,25 +95,10 @@ export async function POST(request: Request) {
   }
 
   if (!dept) {
-    const knownDept = DEPARTMENTS.find((d) => d.code === departmentCode);
-    if (!knownDept) {
-      return NextResponse.json(
-        { status: "error", message: "Selected branch/department does not exist." },
-        { status: 400 },
-      );
-    }
-    const { error: seedDeptErr } = await admin
-      .from("departments")
-      .upsert({ code: knownDept.code, name: knownDept.name }, { onConflict: "code" });
-    if (seedDeptErr) {
-      return NextResponse.json(
-        {
-          status: "error",
-          message: `Could not verify branch in Supabase (${seedDeptErr.message}). Check SUPABASE_SERVICE_ROLE_KEY in .env.local.`,
-        },
-        { status: 500 },
-      );
-    }
+    return NextResponse.json(
+      { status: "error", message: "Selected branch/department does not exist in Supabase." },
+      { status: 400 },
+    );
   }
 
   // Check uniqueness of username, roll_number, email without exposing private info

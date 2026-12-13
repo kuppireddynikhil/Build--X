@@ -105,7 +105,9 @@ export default function HomePage() {
           <div className="max-w-2xl min-w-0 space-y-3">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-white/95 backdrop-blur-sm">
               <Sparkles className="size-3.5" aria-hidden />
-              {state.viewer.departmentCode} Student Hub · SVCE
+              {state.viewer.departmentCode
+                ? `${state.viewer.departmentCode} Student Hub · SVCE`
+                : "Build-X Student Hub · SVCE"}
             </span>
             <h1 className="text-2xl font-bold tracking-tight text-white sm:text-4xl">
               Welcome back, {firstName}!

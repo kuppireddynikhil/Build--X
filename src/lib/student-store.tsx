@@ -3,31 +3,13 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   CATEGORY_TAGS,
-  DEPARTMENTS,
-  INITIAL_CERTIFICATES,
-  INITIAL_COMMENTS,
-  INITIAL_EVENTS,
-  INITIAL_FAQS,
-  INITIAL_GUIDANCE,
-  INITIAL_INVITES,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_NOTIFICATION_PREFS,
-  INITIAL_PEERS,
-  INITIAL_PROJECTS,
-  INITIAL_TEAMS,
-  INITIAL_VIEWER,
+  DEFAULT_NOTIFICATION_PREFS,
+  PORTAL_FAQS,
   PROFILE_SKILLS,
   TECH_STACKS,
-} from "./seed-data";
+} from "./portal-constants";
 import { createBrowserSupabaseClient } from "./supabase/client";
-import {
-  computeTicketCooldown,
-  sanitizePlainText,
-  validateReplyMessage,
-  validateTicketSubmissionInput,
-  type CooldownStatus,
-  type CreateTicketFormInput,
-} from "./support-validation";
+import { validateReplyMessage, type CooldownStatus, type CreateTicketFormInput } from "./support-validation";
 import type {
   CampusEvent,
   DepartmentOption,
@@ -47,17 +29,31 @@ import type {
   StudentTeam,
   SupportSubmission,
   SupportTicket,
-  SupportTicketStatus,
   TagOption,
   TechOption,
 } from "./types";
 import { isProjectEditableStatus, slugify } from "./utils";
 
-const STORAGE_KEY = "buildx_student_frontend_state_v1";
-const activeSubmissionLocks = new Set<string>();
+const EMPTY_VIEWER: StudentProfile = {
+  id: "",
+  fullName: "",
+  handle: "",
+  email: "",
+  rollNumber: "",
+  departmentCode: "",
+  graduationYear: 0,
+  bio: "",
+  avatarUrl: null,
+  githubUrl: "",
+  linkedinUrl: "",
+  portfolioUrl: "",
+  visibility: "campus",
+  openToCollab: true,
+  skills: [],
+};
 
 export type StudentStoreState = {
-  authMode: "local" | "supabase";
+  authMode: "unconfigured" | "supabase";
   authLoading: boolean;
   signedOut: boolean;
   viewer: StudentProfile;
@@ -77,106 +73,68 @@ export type StudentStoreState = {
   savedProjectIds: string[];
 };
 
+const DISCONNECTED_PREVIEW_KEY = "buildx_db_disconnected_preview";
+
+function isDisconnectedPreviewActive(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(DISCONNECTED_PREVIEW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setDisconnectedPreviewActive(active: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(DISCONNECTED_PREVIEW_KEY, "1");
+    } else {
+      window.sessionStorage.removeItem(DISCONNECTED_PREVIEW_KEY);
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 function createInitialState(): StudentStoreState {
   return {
-    authMode: "local",
+    authMode: "unconfigured",
     authLoading: true,
     signedOut: false,
-    viewer: INITIAL_VIEWER,
-    departments: DEPARTMENTS,
-    projects: INITIAL_PROJECTS,
-    commentsByProject: INITIAL_COMMENTS,
-    peers: INITIAL_PEERS,
-    teams: INITIAL_TEAMS,
-    invites: INITIAL_INVITES,
-    guidanceRequests: INITIAL_GUIDANCE,
-    events: INITIAL_EVENTS,
-    certificates: INITIAL_CERTIFICATES,
-    notifications: INITIAL_NOTIFICATIONS,
-    notificationPrefs: INITIAL_NOTIFICATION_PREFS,
+    viewer: EMPTY_VIEWER,
+    departments: [],
+    projects: [],
+    commentsByProject: {},
+    peers: [],
+    teams: [],
+    invites: [],
+    guidanceRequests: [],
+    events: [],
+    certificates: [],
+    notifications: [],
+    notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
     supportSubmissions: [],
     supportTickets: [],
-    savedProjectIds: ["proj-campusassist"],
+    savedProjectIds: [],
   };
 }
 
 const SERVER_SNAPSHOT: StudentStoreState = createInitialState();
 let memoryState: StudentStoreState = SERVER_SNAPSHOT;
-let hydratedFromStorage = false;
 const listeners = new Set<() => void>();
 
-function loadFromStorage(): StudentStoreState {
-  if (typeof window === "undefined") return SERVER_SNAPSHOT;
-  if (!hydratedFromStorage) {
-    hydratedFromStorage = true;
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<StudentStoreState>;
-        const initialState = createInitialState();
-        memoryState = {
-          ...initialState,
-          ...parsed,
-          authMode: "local",
-          authLoading: true,
-          departments: parsed.departments ?? initialState.departments,
-          supportTickets: (parsed.supportTickets ?? []).filter(
-            (t) => t.studentId === (parsed.viewer?.id ?? initialState.viewer.id),
-          ),
-          projects: (parsed.projects ?? initialState.projects).map((project) => ({
-            ...project,
-            organizationId:
-              project.organizationId ??
-              initialState.projects.find((initialProject) => initialProject.id === project.id)
-                ?.organizationId ??
-              null,
-            achievements:
-              project.achievements ??
-              initialState.projects.find((initialProject) => initialProject.id === project.id)
-                ?.achievements ??
-              [],
-          })),
-        };
-      } else {
-        memoryState = createInitialState();
-      }
-    } catch {
-      memoryState = createInitialState();
-    }
-  }
+function getSnapshot(): StudentStoreState {
   return memoryState;
 }
 
 function commitState(updater: (prev: StudentStoreState) => StudentStoreState) {
-  const prev = loadFromStorage();
-  const next = updater(prev);
-  memoryState = next;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors in private mode
-    }
-  }
+  memoryState = updater(memoryState);
   for (const l of listeners) l();
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  if (typeof window !== "undefined") {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        hydratedFromStorage = false;
-        loadFromStorage();
-        listener();
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => {
-      listeners.delete(listener);
-      window.removeEventListener("storage", onStorage);
-    };
-  }
   return () => {
     listeners.delete(listener);
   };
@@ -268,10 +226,10 @@ type StudentStoreActions = {
     body: string,
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   markSupportTicketRead: (ticketId: string) => void;
+  checkDatabaseConnection: () => Promise<{ configured: boolean; connected: boolean }>;
+  enterDisconnectedHome: () => void;
   refreshPortalData: () => Promise<void>;
   signOut: () => Promise<void>;
-  signInBack: () => void;
-  resetDemoData: () => void;
 };
 
 type StoreContextValue = {
@@ -290,8 +248,19 @@ type StoreContextValue = {
 async function fetchPortalMeAndCommit() {
   try {
     const res = await fetch("/api/portal/me", { cache: "no-store" });
+    if (!res.ok) {
+      commitState(() => ({
+        ...createInitialState(),
+        authMode: "unconfigured",
+        authLoading: false,
+        signedOut: !isDisconnectedPreviewActive(),
+      }));
+      return;
+    }
+
     const data = (await res.json()) as {
       configured: boolean;
+      connected?: boolean;
       authenticated: boolean;
       viewer?: StudentProfile;
       departments?: DepartmentOption[];
@@ -310,24 +279,26 @@ async function fetchPortalMeAndCommit() {
       supportTickets?: SupportTicket[];
     };
 
-    if (!data.configured) {
-      commitState((prev) => ({
-        ...prev,
-        authMode: "local",
+    const isConnected = data.configured && data.connected !== false;
+
+    if (!isConnected) {
+      commitState(() => ({
+        ...createInitialState(),
+        authMode: "unconfigured",
         authLoading: false,
+        signedOut: !isDisconnectedPreviewActive(),
       }));
       return;
     }
 
+    setDisconnectedPreviewActive(false);
+
     if (!data.authenticated || !data.viewer) {
-      commitState((prev) => ({
-        ...prev,
+      commitState(() => ({
+        ...createInitialState(),
         authMode: "supabase",
         authLoading: false,
         signedOut: true,
-        supportTickets: [],
-        certificates: [],
-        notifications: [],
       }));
       return;
     }
@@ -338,7 +309,7 @@ async function fetchPortalMeAndCommit() {
       authLoading: false,
       signedOut: false,
       viewer: data.viewer!,
-      departments: data.departments?.length ? data.departments : prev.departments,
+      departments: data.departments ?? [],
       projects: data.projects ?? [],
       savedProjectIds: data.savedProjectIds ?? [],
       commentsByProject: data.commentsByProject ?? {},
@@ -349,7 +320,7 @@ async function fetchPortalMeAndCommit() {
       events: data.events ?? [],
       certificates: data.certificates ?? [],
       notifications: data.notifications ?? [],
-      notificationPrefs: data.notificationPrefs ?? prev.notificationPrefs,
+      notificationPrefs: data.notificationPrefs ?? DEFAULT_NOTIFICATION_PREFS,
       supportSubmissions: data.supportSubmissions ?? [],
       supportTickets: data.supportTickets ?? [],
     }));
@@ -359,7 +330,7 @@ async function fetchPortalMeAndCommit() {
 }
 
 function syncSupabaseAction(body: Record<string, unknown>) {
-  if (loadFromStorage().authMode !== "supabase") return;
+  if (getSnapshot().authMode !== "supabase") return;
   void fetch("/api/portal/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -374,7 +345,7 @@ function syncSupabaseAction(body: Record<string, unknown>) {
 const StudentStoreContext = createContext<StoreContextValue | null>(null);
 
 export function StudentStoreProvider({ children }: { children: React.ReactNode }) {
-  const state = useSyncExternalStore(subscribe, loadFromStorage, () => SERVER_SNAPSHOT);
+  const state = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
 
   const actions = useMemo<StudentStoreActions>(
     () => ({
@@ -552,7 +523,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
       },
 
       async deleteProject(projectId) {
-        const currentState = loadFromStorage();
+        const currentState = getSnapshot();
         const target = currentState.projects.find((p) => p.id === projectId);
         if (!target) {
           return { ok: false, error: "Project not found." };
@@ -567,22 +538,24 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           };
         }
 
-        if (currentState.authMode === "supabase") {
-          try {
-            const res = await fetch("/api/portal/action", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "deleteProject", projectId }),
-            });
-            const data = (await res.json().catch(() => null)) as
-              | { ok?: boolean; error?: string }
-              | null;
-            if (!res.ok || !data?.ok) {
-              return { ok: false, error: data?.error ?? "Unable to delete project." };
-            }
-          } catch {
-            return { ok: false, error: "Network error while deleting project." };
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required to delete projects." };
+        }
+
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "deleteProject", projectId }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to delete project." };
           }
+        } catch {
+          return { ok: false, error: "Network error while deleting project." };
         }
 
         const now = new Date().toISOString();
@@ -1028,260 +1001,81 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
       },
 
       async createSupportTicket(input, files = []) {
-        const currentState = loadFromStorage();
-        if (currentState.authMode === "supabase") {
-          const formData = new FormData();
-          formData.append(
-            "payload",
-            JSON.stringify({
-              type: input.type,
-              category: input.category,
-              priority: input.priority,
-              departmentCode: input.departmentCode,
-              contactNumber: input.contactNumber,
-              isProjectRelated: input.isProjectRelated,
-              projectId: input.isProjectRelated ? input.projectId : null,
-              subject: input.subject,
-              description: input.description,
-            }),
-          );
-          for (const f of files.slice(0, 2)) {
-            formData.append("screenshots", f);
-          }
-
-          const res = await fetch("/api/support/tickets", {
-            method: "POST",
-            body: formData,
-          });
-          const result = (await res.json()) as {
-            ok: boolean;
-            ticketId?: string;
-            referenceNumber?: string;
-            error?: string;
-          };
-          if (!res.ok || !result.ok || !result.ticketId || !result.referenceNumber) {
-            return {
-              ok: false,
-              error: result.error ?? "Unable to create support ticket.",
-            };
-          }
-          await actions.refreshPortalData();
-          return {
-            ok: true,
-            ticketId: result.ticketId,
-            referenceNumber: result.referenceNumber,
-          };
-        }
-
-        const student = currentState.viewer;
-        if (!student.id || !student.handle || !student.email || !student.rollNumber) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
           return {
             ok: false,
-            error: "Required student profile details are missing. Complete your profile first.",
+            error: "Supabase authentication is required to submit a support ticket.",
           };
         }
 
-        if (activeSubmissionLocks.has(student.id)) {
+        const formData = new FormData();
+        formData.append(
+          "payload",
+          JSON.stringify({
+            type: input.type,
+            category: input.category,
+            priority: input.priority,
+            departmentCode: input.departmentCode,
+            contactNumber: input.contactNumber,
+            isProjectRelated: input.isProjectRelated,
+            projectId: input.isProjectRelated ? input.projectId : null,
+            subject: input.subject,
+            description: input.description,
+          }),
+        );
+        for (const f of files.slice(0, 2)) {
+          formData.append("screenshots", f);
+        }
+
+        const res = await fetch("/api/support/tickets", {
+          method: "POST",
+          body: formData,
+        });
+        const result = (await res.json()) as {
+          ok: boolean;
+          ticketId?: string;
+          referenceNumber?: string;
+          error?: string;
+        };
+        if (!res.ok || !result.ok || !result.ticketId || !result.referenceNumber) {
           return {
             ok: false,
-            error: "A ticket submission is already in progress. Please wait.",
+            error: result.error ?? "Unable to create support ticket.",
           };
         }
-
-        activeSubmissionLocks.add(student.id);
-        try {
-          const fieldErrors = validateTicketSubmissionInput(
-            input,
-            currentState.departments.map((d) => d.code),
-          );
-          const firstError = Object.values(fieldErrors)[0];
-          if (firstError) {
-            return { ok: false, error: firstError };
-          }
-
-          let outcome:
-            | { ok: true; ticketId: string; referenceNumber: string }
-            | { ok: false; error: string; cooldown?: CooldownStatus } = {
-            ok: false,
-            error: "Unable to create ticket.",
-          };
-
-          commitState((prev) => {
-            const now = new Date();
-            const cooldown = computeTicketCooldown(prev.supportTickets, prev.viewer.id, now);
-            if (!cooldown.isEligible) {
-              outcome = {
-                ok: false,
-                error: `You can raise another ticket in ${cooldown.remainingText}. You can continue communicating through your existing support requests.`,
-                cooldown,
-              };
-              return prev;
-            }
-
-            let selectedProject: StudentProject | undefined;
-            if (input.isProjectRelated && input.projectId) {
-              selectedProject = prev.projects.find(
-                (p) =>
-                  p.id === input.projectId &&
-                  (p.status === "published" ||
-                    p.status === "featured" ||
-                    p.status === "approved" ||
-                    p.ownerId === prev.viewer.id ||
-                    p.members.some((m) => m.id === prev.viewer.id)),
-              );
-              if (!selectedProject) {
-                outcome = {
-                  ok: false,
-                  error: "Selected project is invalid or not accessible to your account.",
-                };
-                return prev;
-              }
-            }
-
-            const nowIso = now.toISOString();
-            const seq = prev.supportTickets.length + 1;
-            const referenceNumber = `BX-SUP-${String(seq).padStart(4, "0")}`;
-            const cleanSubject = sanitizePlainText(input.subject.trim());
-            const cleanDescription = sanitizePlainText(input.description.trim());
-            const ticketId = `ticket-${crypto.randomUUID()}`;
-            const status: SupportTicketStatus = "unchecked";
-
-            const createdTicket: SupportTicket = {
-              id: ticketId,
-              referenceNumber,
-              studentId: prev.viewer.id,
-              studentName: prev.viewer.fullName,
-              studentUsername: prev.viewer.handle,
-              studentEmail: prev.viewer.email,
-              studentRollNumber: prev.viewer.rollNumber,
-              type: input.type,
-              category: input.category,
-              priority: input.priority,
-              departmentCode: input.departmentCode,
-              contactNumber: input.contactNumber.trim(),
-              isProjectRelated: Boolean(input.isProjectRelated && selectedProject),
-              projectId: selectedProject?.id ?? null,
-              projectTitle: selectedProject?.title ?? null,
-              subject: cleanSubject,
-              description: cleanDescription,
-              attachments: input.attachments.slice(0, 2),
-              assignedTo: null,
-              isVerified: false,
-              status,
-              unreadAdminReplyCount: 0,
-              createdAt: nowIso,
-              updatedAt: nowIso,
-              messages: [
-                {
-                  id: `tmsg-${crypto.randomUUID()}`,
-                  ticketId,
-                  authorId: prev.viewer.id,
-                  authorName: prev.viewer.fullName,
-                  authorRole: "student",
-                  body: cleanDescription,
-                  attachments: input.attachments.slice(0, 2),
-                  createdAt: nowIso,
-                },
-              ],
-            };
-
-            outcome = { ok: true, ticketId, referenceNumber };
-
-            return {
-              ...prev,
-              supportTickets: [createdTicket, ...prev.supportTickets],
-              notifications: [
-                {
-                  id: `notif-sup-${crypto.randomUUID().slice(0, 8)}`,
-                  type: "support.ticket_created",
-                  title: `Support ticket ${referenceNumber} submitted`,
-                  body: cleanSubject,
-                  href: "/help",
-                  readAt: null,
-                  createdAt: nowIso,
-                },
-                ...prev.notifications,
-              ],
-            };
-          });
-
-          return outcome;
-        } finally {
-          activeSubmissionLocks.delete(student.id);
-        }
+        await actions.refreshPortalData();
+        return {
+          ok: true,
+          ticketId: result.ticketId,
+          referenceNumber: result.referenceNumber,
+        };
       },
 
       async sendSupportReply(ticketId, body) {
         const err = validateReplyMessage(body);
         if (err) return { ok: false, error: err };
 
-        const currentState = loadFromStorage();
-        if (currentState.authMode === "supabase") {
-          const res = await fetch(`/api/support/tickets/${encodeURIComponent(ticketId)}/reply`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ body }),
-          });
-          const result = (await res.json()) as { ok: boolean; error?: string };
-          if (!res.ok || !result.ok) {
-            return { ok: false, error: result.error ?? "Failed to send reply." };
-          }
-          await actions.refreshPortalData();
-          return { ok: true };
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase authentication is required." };
         }
 
-        let outcome: { ok: true } | { ok: false; error: string } = {
-          ok: false,
-          error: "Ticket not found.",
-        };
-
-        commitState((prev) => {
-          const target = prev.supportTickets.find((t) => t.id === ticketId);
-          if (!target || target.studentId !== prev.viewer.id) {
-            outcome = { ok: false, error: "Support ticket not found or unauthorized." };
-            return prev;
-          }
-          if (target.status === "closed") {
-            outcome = {
-              ok: false,
-              error: "This ticket is closed and no longer accepts replies.",
-            };
-            return prev;
-          }
-
-          const nowIso = new Date().toISOString();
-          const cleanBody = sanitizePlainText(body.trim());
-          const newMessage = {
-            id: `tmsg-${crypto.randomUUID()}`,
-            ticketId,
-            authorId: prev.viewer.id,
-            authorName: prev.viewer.fullName,
-            authorRole: "student" as const,
-            body: cleanBody,
-            createdAt: nowIso,
-          };
-
-          outcome = { ok: true };
-          return {
-            ...prev,
-            supportTickets: prev.supportTickets.map((t) =>
-              t.id === ticketId
-                ? {
-                    ...t,
-                    updatedAt: nowIso,
-                    unreadAdminReplyCount: 0,
-                    messages: [...t.messages, newMessage],
-                  }
-                : t,
-            ),
-          };
+        const res = await fetch(`/api/support/tickets/${encodeURIComponent(ticketId)}/reply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body }),
         });
-
-        return outcome;
+        const result = (await res.json()) as { ok: boolean; error?: string };
+        if (!res.ok || !result.ok) {
+          return { ok: false, error: result.error ?? "Failed to send reply." };
+        }
+        await actions.refreshPortalData();
+        return { ok: true };
       },
 
       markSupportTicketRead(ticketId) {
-        const currentState = loadFromStorage();
+        const currentState = getSnapshot();
         if (currentState.authMode === "supabase") {
           void fetch(`/api/support/tickets/${encodeURIComponent(ticketId)}/read`, {
             method: "POST",
@@ -1297,25 +1091,41 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         }));
       },
 
+      async checkDatabaseConnection() {
+        try {
+          const res = await fetch("/api/portal/me", { cache: "no-store" });
+          if (!res.ok) return { configured: false, connected: false };
+          const data = (await res.json()) as { configured?: boolean; connected?: boolean };
+          const configured = Boolean(data.configured);
+          const connected = configured && data.connected !== false;
+          return { configured, connected };
+        } catch {
+          return { configured: false, connected: false };
+        }
+      },
+
+      enterDisconnectedHome() {
+        setDisconnectedPreviewActive(true);
+        commitState(() => ({
+          ...createInitialState(),
+          authMode: "unconfigured",
+          authLoading: false,
+          signedOut: false,
+        }));
+      },
+
       async signOut() {
-        const currentState = loadFromStorage();
+        const currentState = getSnapshot();
+        setDisconnectedPreviewActive(false);
         if (currentState.authMode === "supabase") {
           await fetch("/api/auth/logout", { method: "POST" });
         }
-        commitState((prev) => ({ ...prev, signedOut: true }));
-      },
-
-      signInBack() {
-        commitState((prev) => ({ ...prev, signedOut: false }));
-      },
-
-      resetDemoData() {
-        const fresh = createInitialState();
-        memoryState = { ...fresh, authLoading: false };
-        if (typeof window !== "undefined") {
-          window.localStorage.removeItem(STORAGE_KEY);
-        }
-        for (const l of listeners) l();
+        commitState(() => ({
+          ...createInitialState(),
+          authMode: currentState.authMode,
+          authLoading: false,
+          signedOut: true,
+        }));
       },
     }),
     [],
@@ -1386,7 +1196,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         profileSkills: PROFILE_SKILLS,
       },
       supportCatalogProjects,
-      faqs: INITIAL_FAQS,
+      faqs: PORTAL_FAQS,
       actions,
     }),
     [state, supportCatalogProjects, actions],

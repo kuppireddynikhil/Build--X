@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { extractAiReplyText, resolveAiCandidateUrls } from "../ai-assistant";
-import { MOCK_EVENTS, MOCK_ORGANIZATIONS } from "../organizations/organizationMockData";
-import { INITIAL_PROJECTS, INITIAL_TEAMS, INITIAL_VIEWER } from "../seed-data";
 import { extractR2KeyFromUrl, isValidR2MediaKey, verifyImageBuffer } from "../storage/r2";
 import {
   getOrganizationGmailComposeUrl,
   getOrganizationSupportEmail,
-  isInReviewProjectStatus,
   isProjectEditableStatus,
-  isUnverifiedProjectStatus,
-  isVerifiedProjectStatus,
   sortOrganizationEventsByPriority,
   toEmbedVideoUrl,
 } from "../utils";
@@ -136,43 +131,6 @@ test("sortOrganizationEventsByPriority orders Upcoming -> Ongoing -> Completed w
   );
 });
 
-test("Demo seed data provides 20 viewer projects (4 per section), >=3 teams, and >=5 verified projects per org", () => {
-  const mine = INITIAL_PROJECTS.filter(
-    (p) => p.ownerId === INITIAL_VIEWER.id || p.members.some((m) => m.id === INITIAL_VIEWER.id),
-  );
-  assert.equal(mine.length, 20);
-  assert.equal(mine.filter((p) => p.status === "draft").length, 4);
-  assert.equal(mine.filter((p) => isInReviewProjectStatus(p.status)).length, 4);
-  assert.equal(mine.filter((p) => p.status === "revision_required").length, 4);
-  assert.equal(mine.filter((p) => isUnverifiedProjectStatus(p.status)).length, 4);
-  assert.equal(mine.filter((p) => isVerifiedProjectStatus(p.status)).length, 4);
-
-  for (const revProj of mine.filter((p) => p.status === "revision_required")) {
-    assert.ok(revProj.latestReview?.feedback);
-    assert.ok((revProj.latestReview?.requiredChanges.length ?? 0) > 0);
-  }
-
-  assert.ok(INITIAL_TEAMS.length >= 3);
-
-  const exploreVerified = INITIAL_PROJECTS.filter((p) => isVerifiedProjectStatus(p.status));
-  assert.ok(
-    exploreVerified.length >= 15,
-    `Expected >= 15 Explore verified projects, found ${exploreVerified.length}`,
-  );
-
-  for (const org of MOCK_ORGANIZATIONS) {
-    const orgVerified = INITIAL_PROJECTS.filter(
-      (p) => p.organizationId === org.id && isVerifiedProjectStatus(p.status),
-    );
-    assert.ok(orgVerified.length >= 5, `Expected >= 5 verified projects for ${org.id}, found ${orgVerified.length}`);
-    const orgEvents = MOCK_EVENTS.filter((e) => e.organizationId === org.id);
-    assert.ok(orgEvents.length >= 4, `Expected >= 4 events for ${org.id}, found ${orgEvents.length}`);
-    assert.ok(orgEvents.filter((e) => e.status === "upcoming").length >= 2, `Expected >= 2 upcoming events for ${org.id}`);
-    assert.ok(orgEvents.filter((e) => e.status === "ongoing").length >= 1, `Expected >= 1 ongoing event for ${org.id}`);
-    assert.ok(orgEvents.filter((e) => e.status === "completed").length >= 1, `Expected >= 1 completed event for ${org.id}`);
-  }
-});
-
 test("getOrganizationSupportEmail and getOrganizationGmailComposeUrl build Gmail compose URLs per organization", () => {
   assert.equal(
     getOrganizationSupportEmail({ id: "org-robotics", name: "SVCE Robotics Club" }),
@@ -194,28 +152,4 @@ test("getOrganizationSupportEmail and getOrganizationGmailComposeUrl build Gmail
     getOrganizationGmailComposeUrl({ id: "org-gdg", name: "Google Developer Groups on Campus" }),
     "https://mail.google.com/mail/u/0/?fs=1&to=gdg.support@buildx.com&tf=cm",
   );
-});
-
-test("Google Developer Groups on Campus is first priority with Lead Sri Yamini, 19 executives, 6 projects, and 4 events", () => {
-  const firstOrg = MOCK_ORGANIZATIONS[0];
-  assert.equal(firstOrg?.id, "org-gdg");
-  assert.equal(firstOrg?.name, "Google Developer Groups on Campus");
-
-  const lead = firstOrg?.teamMembers?.find((m) => m.role === "lead");
-  assert.equal(lead?.name, "Sri Yamini");
-  assert.equal(lead?.studyYear, 4);
-
-  const executives = firstOrg?.teamMembers?.filter((m) => m.role === "member") ?? [];
-  assert.equal(executives.length, 19);
-
-  const gdgProjects = INITIAL_PROJECTS.filter(
-    (p) => p.organizationId === "org-gdg" && isVerifiedProjectStatus(p.status),
-  );
-  assert.equal(gdgProjects.length, 6);
-
-  const gdgEvents = MOCK_EVENTS.filter((e) => e.organizationId === "org-gdg");
-  assert.equal(gdgEvents.length, 4);
-  assert.equal(gdgEvents.filter((e) => e.status === "upcoming").length, 2);
-  assert.equal(gdgEvents.filter((e) => e.status === "ongoing").length, 1);
-  assert.equal(gdgEvents.filter((e) => e.status === "completed").length, 1);
 });

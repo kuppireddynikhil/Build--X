@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { INITIAL_NOTIFICATION_PREFS } from "@/lib/seed-data";
+import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
@@ -22,23 +22,60 @@ import type {
   SupportTicketMessage,
 } from "@/lib/types";
 
+async function probeSupabaseConnection(
+  supabase: NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>,
+): Promise<boolean> {
+  try {
+    const timeout = new Promise<{ timedOut: true }>((resolve) =>
+      setTimeout(() => resolve({ timedOut: true }), 2500),
+    );
+    const probe = supabase.from("departments").select("id").limit(1);
+    const result = await Promise.race([probe, timeout]);
+    if ("timedOut" in result) return false;
+    if (result.status === 0 || result.status >= 500) return false;
+    if (result.error) {
+      const msg = `${result.error.message ?? ""} ${result.error.details ?? ""}`.toLowerCase();
+      const code = (result.error.code ?? "").toUpperCase();
+      if (
+        msg.includes("fetch failed") ||
+        msg.includes("econnrefused") ||
+        msg.includes("enotfound") ||
+        msg.includes("etimedout") ||
+        msg.includes("network") ||
+        code.startsWith("PGRST0")
+      ) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ configured: false, authenticated: false });
+    return NextResponse.json({ configured: false, connected: false, authenticated: false });
   }
 
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
-    return NextResponse.json({ configured: false, authenticated: false });
+    return NextResponse.json({ configured: false, connected: false, authenticated: false });
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  let user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null = null;
+  let authError: unknown = null;
+  try {
+    const authRes = await supabase.auth.getUser();
+    user = authRes.data.user;
+    authError = authRes.error;
+  } catch (err) {
+    authError = err;
+  }
 
   if (authError || !user) {
-    return NextResponse.json({ configured: true, authenticated: false });
+    const connected = await probeSupabaseConnection(supabase);
+    return NextResponse.json({ configured: true, connected, authenticated: false });
   }
 
   const [
@@ -461,7 +498,7 @@ export async function GET() {
       },
     ]),
   );
-  const notificationPrefs: NotificationPreferenceItem[] = INITIAL_NOTIFICATION_PREFS.map(
+  const notificationPrefs: NotificationPreferenceItem[] = DEFAULT_NOTIFICATION_PREFS.map(
     (base) => prefMap.get(base.eventType) ?? base,
   );
 

@@ -62,30 +62,16 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
             </p>
           </div>
           <div className="grid gap-2.5">
-            {state.authMode === "supabase" ? (
-              <Button asChild className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white">
-                <Link href="/login">
-                  Login to Student Portal <ArrowRight className="size-4" aria-hidden />
-                </Link>
-              </Button>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white"
-                  onClick={() => {
-                    actions.signInBack();
-                    router.push("/");
-                    toast.success(`Signed in as ${user.fullName}`);
-                  }}
-                >
-                  Enter Student Portal <ArrowRight className="size-4" aria-hidden />
-                </Button>
-                <Button asChild variant="outline" className="w-full">
-                  <Link href="/login">Go to Login Page</Link>
-                </Button>
-              </>
-            )}
+            {state.authMode === "unconfigured" ? (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-700 dark:text-amber-300">
+                Supabase environment variables (.env.local) are not configured. Configure Supabase to sign in.
+              </p>
+            ) : null}
+            <Button asChild className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white">
+              <Link href="/login">
+                Login to Student Portal <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            </Button>
           </div>
         </div>
       </div>
@@ -181,16 +167,18 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   className="rounded-full"
                 >
                   <Avatar className="size-8">
-                    {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={user.fullName} /> : null}
-                    <AvatarFallback>{initials(user.fullName)}</AvatarFallback>
+                    {user.avatarUrl ? (
+                      <AvatarImage src={user.avatarUrl} alt={user.fullName || "Student"} />
+                    ) : null}
+                    <AvatarFallback>{initials(user.fullName || "Build X")}</AvatarFallback>
                   </Avatar>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel className="truncate">
-                  {user.fullName}
+                  {user.fullName || "Guest Student"}
                   <span className="text-muted-foreground block truncate text-xs font-normal">
-                    {user.email}
+                    {user.email || "Database disconnected"}
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
@@ -204,9 +192,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   onClick={async () => {
                     await actions.signOut();
                     toast.success("Signed out.");
-                    if (state.authMode === "supabase") {
-                      router.push("/login");
-                    }
+                    router.push("/login");
                   }}
                 >
                   <LogOut className="size-4" aria-hidden /> Log out

@@ -19,7 +19,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/misc";
-import { DEMO_REFERENCE_TIME } from "@/lib/seed-data";
 import { useStudentStore } from "@/lib/student-store";
 import {
   SUPPORT_STATUS_META,
@@ -73,7 +72,7 @@ export function HelpSupportView() {
     () => true,
     () => false,
   );
-  const [now, setNow] = useState<Date>(() => DEMO_REFERENCE_TIME);
+  const [now, setNow] = useState<Date | null>(null);
   const [filter, setFilter] = useState<TicketFilter>("all");
   const [raiseOpen, setRaiseOpen] = useState(false);
 
@@ -102,7 +101,7 @@ export function HelpSupportView() {
   }, [state.supportTickets, state.viewer.id]);
 
   const cooldown = useMemo(
-    () => computeTicketCooldown(state.supportTickets, state.viewer.id, now),
+    () => (now ? computeTicketCooldown(state.supportTickets, state.viewer.id, now) : { isEligible: false, latestCreatedAt: null, nextEligibleAt: null, remainingMs: 0, remainingHours: 0, remainingMinutes: 0, remainingText: "Checking eligibility..." }),
     [state.supportTickets, state.viewer.id, now],
   );
 
@@ -177,7 +176,7 @@ export function HelpSupportView() {
                 .
               </p>
 
-              {!cooldown.isEligible ? (
+              {now !== null && !cooldown.isEligible ? (
                 <div
                   role="status"
                   className="border-warning/40 bg-warning/10 mt-2 flex flex-col gap-1 rounded-lg border px-3.5 py-2.5 text-xs"

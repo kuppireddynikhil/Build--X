@@ -7,13 +7,6 @@ import {
   validateSignUpInput,
 } from "../auth-config";
 import {
-  DEMO_REFERENCE_TIME,
-  DEMO_STUDENT_A,
-  DEMO_STUDENT_B,
-  DEMO_STUDENT_C,
-  createInitialSupportTickets,
-} from "../seed-data";
-import {
   computeTicketCooldown,
   deriveSupportTicketStatus,
   validateContactNumber,
@@ -109,17 +102,35 @@ test("48-hour rolling cooldown boundary behavior", () => {
   assert.equal(computeTicketCooldown(tickets, studentId, at49h).isEligible, true);
 });
 
-test("Demo fixture cooldown expectations match specification for Students A, B, and C", () => {
-  const tickets = createInitialSupportTickets(DEMO_REFERENCE_TIME);
+test("Cooldown handles active vs expired windows, resolved tickets, and multi-student isolation", () => {
+  const refNow = new Date("2026-12-13T10:00:00.000Z");
+  const tickets = [
+    {
+      studentId: "student-a",
+      status: "in_progress",
+      createdAt: new Date(refNow.getTime() - 12 * 3_600_000).toISOString(),
+    },
+    {
+      studentId: "student-b",
+      status: "resolved",
+      createdAt: new Date(refNow.getTime() - 72 * 3_600_000).toISOString(),
+    },
+    {
+      studentId: "student-c",
+      status: "resolved",
+      createdAt: new Date(refNow.getTime() - 6 * 3_600_000).toISOString(),
+    },
+  ];
 
-  const cooldownA = computeTicketCooldown(tickets, DEMO_STUDENT_A.id, DEMO_REFERENCE_TIME);
+  const cooldownA = computeTicketCooldown(tickets, "student-a", refNow);
   assert.equal(cooldownA.isEligible, false);
   assert.equal(cooldownA.remainingHours, 36);
 
-  const cooldownB = computeTicketCooldown(tickets, DEMO_STUDENT_B.id, DEMO_REFERENCE_TIME);
+  const cooldownB = computeTicketCooldown(tickets, "student-b", refNow);
   assert.equal(cooldownB.isEligible, true);
 
-  const cooldownC = computeTicketCooldown(tickets, DEMO_STUDENT_C.id, DEMO_REFERENCE_TIME);
+  // Resolving a ticket within 48h must not reset the rolling 48-hour cooldown
+  const cooldownC = computeTicketCooldown(tickets, "student-c", refNow);
   assert.equal(cooldownC.isEligible, false);
   assert.equal(cooldownC.remainingHours, 42);
 });

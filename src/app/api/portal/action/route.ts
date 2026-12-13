@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { INITIAL_NOTIFICATION_PREFS } from "@/lib/seed-data";
+import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { deleteProjectMediaFromR2 } from "@/lib/storage/r2";
 import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
@@ -672,7 +672,7 @@ export async function POST(request: Request) {
     }
 
     case "updateNotificationPref": {
-      const base = INITIAL_NOTIFICATION_PREFS.find((p) => p.eventType === payload.eventType);
+      const base = DEFAULT_NOTIFICATION_PREFS.find((p) => p.eventType === payload.eventType);
       const { data: existing } = await supabase
         .from("notification_preferences")
         .select("*")

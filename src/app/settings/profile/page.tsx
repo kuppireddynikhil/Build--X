@@ -18,7 +18,7 @@ import { toast } from "@/components/ui/sonner";
 import { uploadImageFile } from "@/lib/storage/client-upload";
 import { useStudentStore } from "@/lib/student-store";
 import { initials } from "@/lib/utils";
-import { KeyRound, Loader2, Lock, RotateCcw, Save, Upload, X } from "lucide-react";
+import { KeyRound, Loader2, Lock, Save, Upload, X } from "lucide-react";
 import { useState } from "react";
 
 const selectClass =
@@ -74,19 +74,6 @@ export default function EditProfilePage() {
         title="Edit Profile"
         description="Manage your Build-X avatar, username, roll number, skills, social links, and password."
         breadcrumbs={[{ label: "Settings", href: "/settings/profile" }, { label: "Edit Profile" }]}
-        actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              actions.resetDemoData();
-              toast.success("Demo workspace data reset to defaults.");
-            }}
-          >
-            <RotateCcw className="size-3.5" aria-hidden /> Reset Demo Data
-          </Button>
-        }
       />
 
       <form
