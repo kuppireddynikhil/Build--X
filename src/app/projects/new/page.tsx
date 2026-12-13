@@ -14,10 +14,21 @@ import {
 import { useStudentStore } from "@/lib/student-store";
 import { cn, formatDateTime } from "@/lib/utils";
 import { CloudUpload, ExternalLink, HelpCircle, Phone, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
-export default function NewProjectPage() {
-  const [mode, setMode] = useState<"project" | "guidance">("project");
+function NewProjectContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const mode: "project" | "guidance" =
+    searchParams.get("mode") === "guidance" || searchParams.get("tab") === "guidance"
+      ? "guidance"
+      : "project";
+  const setMode = (next: "project" | "guidance") => {
+    router.replace(next === "guidance" ? "/projects/new?mode=guidance" : "/projects/new", {
+      scroll: false,
+    });
+  };
   const { state } = useStudentStore();
 
   return (
@@ -151,5 +162,13 @@ export default function NewProjectPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function NewProjectPage() {
+  return (
+    <Suspense fallback={<div className="grid min-w-0 gap-6" />}>
+      <NewProjectContent />
+    </Suspense>
   );
 }

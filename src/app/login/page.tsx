@@ -82,14 +82,6 @@ export default function LoginPage() {
     setGoogleSubmitting(true);
 
     try {
-      const dbStatus = await actions.checkDatabaseConnection();
-      if (!dbStatus.configured || !dbStatus.connected) {
-        actions.enterDisconnectedHome();
-        toast.info("Database is not connected. Navigating to home page.");
-        router.push("/");
-        return;
-      }
-
       const result = await authService.signInWithGoogle("login");
       if (result.status === "success") {
         if (result.redirectTo.startsWith("http")) {
@@ -101,9 +93,8 @@ export default function LoginPage() {
         return;
       }
       if (result.status === "pending_backend") {
-        actions.enterDisconnectedHome();
-        toast.info("Database is not connected. Navigating to home page.");
-        router.push("/");
+        setPendingMessage(result.message);
+        toast.info("Google OAuth provider configuration is pending.");
         return;
       }
       setFormError(result.message);

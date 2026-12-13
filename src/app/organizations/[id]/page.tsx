@@ -134,13 +134,13 @@ export default function OrganizationProfilePage() {
   const roster = organization.teamMembers?.length
     ? organization.teamMembers
     : [
-        {
-          id: "fallback-lead",
-          name: organization.head.name,
-          role: "lead" as const,
-          roleTitle: "Organization Lead",
-        },
-      ];
+      {
+        id: "fallback-lead",
+        name: organization.head.name,
+        role: "lead" as const,
+        roleTitle: "Organization Lead",
+      },
+    ];
 
   const leads = roster.filter((m) => m.role === "lead");
   const domainLeads = roster.filter((m) => m.role === "domain_lead");
@@ -313,10 +313,10 @@ export default function OrganizationProfilePage() {
               {prioritizedEvents.map((event) => {
                 const priorityLabel =
                   event.status === "upcoming"
-                    ? "Priority 1 · Upcoming"
+                    ? "Upcoming"
                     : event.status === "ongoing"
-                      ? "Priority 2 · Ongoing"
-                      : "Priority 3 · Completed";
+                      ? "Ongoing"
+                      : "Completed";
                 return (
                   <Card key={event.id} className="overflow-hidden py-0">
                     {event.image ? (

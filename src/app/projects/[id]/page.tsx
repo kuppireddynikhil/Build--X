@@ -392,7 +392,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             </Button>
           ) : null}
           <Link
-            href="/guidance"
+            href="/projects/new?mode=guidance"
             className="text-accent-brand inline-flex items-center gap-1 text-xs font-semibold hover:underline sm:text-sm"
           >
             Request Admin Guidance for Similar Build

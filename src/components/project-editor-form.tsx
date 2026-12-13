@@ -7,14 +7,16 @@ import { toast } from "@/components/ui/sonner";
 import { uploadImageFile } from "@/lib/storage/client-upload";
 import { useStudentStore } from "@/lib/student-store";
 import type { ProjectKind, StudentProject } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, isValidEmailLookupPrefix } from "@/lib/utils";
 import {
   CheckCircle2,
   ImagePlus,
   Lightbulb,
   Loader2,
+  Lock,
   Plus,
   Save,
+  Search,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -22,19 +24,29 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const selectClass =
   "h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
 
 type TeamMemberDraft = {
+  userId?: string;
   name: string;
   rollNumber: string;
   roleLabel: string;
-  email: string;
-  linkedinUrl: string;
-  githubUrl: string;
+  email?: string;
 };
+
+type ProfileLookupMatch = {
+  id: string;
+  fullName: string;
+  rollNumber: string;
+  username: string;
+  email: string;
+  departmentCode: string | null;
+};
+
+const MAX_TEAM_COLLABORATORS = 4;
 
 export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
   const router = useRouter();
@@ -53,35 +65,24 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
   const [techs, setTechs] = useState<string[]>(initial?.techs ?? ["React", "TypeScript"]);
   const [newTech, setNewTech] = useState("");
   const [kind, setKind] = useState<ProjectKind>(initial?.kind ?? "team");
-  const [teamMembers, setTeamMembers] = useState<TeamMemberDraft[]>(
-    initial?.members.length
-      ? initial.members.map((m) => ({
-          name: m.name,
-          rollNumber: m.rollNumber ?? "",
-          roleLabel: m.roleLabel,
-          email: m.email ?? "",
-          linkedinUrl: m.linkedinUrl ?? "",
-          githubUrl: m.githubUrl ?? "",
-        }))
-      : [
-          {
-            name: state.viewer.fullName,
-            rollNumber: state.viewer.rollNumber,
-            roleLabel: "Team Lead",
-            email: state.viewer.email,
-            linkedinUrl: state.viewer.linkedinUrl,
-            githubUrl: state.viewer.githubUrl,
-          },
-          {
-            name: "P. Harsha",
-            rollNumber: "22B81A6614",
-            roleLabel: "Co-Developer",
-            email: "",
-            linkedinUrl: "",
-            githubUrl: "",
-          },
-        ],
-  );
+  const [collaborators, setCollaborators] = useState<TeamMemberDraft[]>(() => {
+    if (!initial?.members?.length) return [];
+    return initial.members
+      .filter((m) => m.id !== state.viewer.id && m.role !== "lead")
+      .slice(0, MAX_TEAM_COLLABORATORS)
+      .map((m) => ({
+        userId: m.id,
+        name: m.name,
+        rollNumber: m.rollNumber ?? "",
+        roleLabel: m.roleLabel || "Collaborator",
+        email: m.email ?? undefined,
+      }));
+  });
+  const [memberEmailQuery, setMemberEmailQuery] = useState("");
+  const [lookupResults, setLookupResults] = useState<ProfileLookupMatch[]>([]);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupAttempted, setLookupAttempted] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
   const [achievements, setAchievements] = useState(
     initial?.achievements ?? [],
   );
@@ -99,12 +100,97 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
   });
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingShowcase, setUploadingShowcase] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const isUploadingMedia = uploadingCover || uploadingShowcase;
   const step1Done = title.trim().length >= 3 && tagline.trim().length >= 10;
   const step2Done = problem.trim().length >= 15 || solution.trim().length >= 15;
-  const step3Done = kind === "solo" || teamMembers.length >= 2;
+  const step3Done = kind === "solo" || collaborators.length >= 1;
   const step4Done = Boolean(coverUrl) && showcaseUrls.length >= 2 && showcaseUrls.length <= 3;
+
+  const cleanMemberQuery = memberEmailQuery.trim().toLowerCase();
+  const canQueryMemberEmail =
+    kind === "team" &&
+    collaborators.length < MAX_TEAM_COLLABORATORS &&
+    isValidEmailLookupPrefix(cleanMemberQuery);
+
+  useEffect(() => {
+    if (!canQueryMemberEmail) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLookupLoading(true);
+      setLookupError(null);
+      try {
+        const res = await fetch(
+          `/api/profiles/lookup?email=${encodeURIComponent(cleanMemberQuery)}`,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          },
+        );
+        const data = (await res.json().catch(() => null)) as
+          | { ok?: boolean; error?: string; members?: ProfileLookupMatch[] }
+          | null;
+        if (!controller.signal.aborted) {
+          if (!res.ok || !data?.ok) {
+            setLookupResults([]);
+            setLookupError(data?.error ?? `Lookup failed (HTTP ${res.status}).`);
+          } else {
+            setLookupResults(Array.isArray(data.members) ? data.members : []);
+            setLookupError(null);
+          }
+          setLookupAttempted(true);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setLookupResults([]);
+          setLookupError("Network error while searching teammate email.");
+          setLookupAttempted(true);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLookupLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [canQueryMemberEmail, cleanMemberQuery]);
+
+  const handleSelectCollaborator = (match: ProfileLookupMatch) => {
+    if (collaborators.length >= MAX_TEAM_COLLABORATORS) {
+      toast.error(`Maximum of ${MAX_TEAM_COLLABORATORS} team collaborators allowed.`);
+      return;
+    }
+    if (
+      match.id === state.viewer.id ||
+      collaborators.some(
+        (m) =>
+          (m.userId && m.userId === match.id) ||
+          (m.email && m.email.toLowerCase() === match.email.toLowerCase()),
+      )
+    ) {
+      toast.info(`${match.fullName} is already included in this team.`);
+      return;
+    }
+    setCollaborators((prev) => [
+      ...prev,
+      {
+        userId: match.id,
+        name: match.fullName,
+        rollNumber: match.rollNumber,
+        roleLabel: "Collaborator",
+        email: match.email,
+      },
+    ]);
+    setMemberEmailQuery("");
+    setLookupResults([]);
+    setLookupAttempted(false);
+  };
 
   const handleCoverUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -175,7 +261,8 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
     setNewTech("");
   };
 
-  const handleSave = (intent: "draft" | "submit") => {
+  const handleSave = async (intent: "draft" | "submit") => {
+    if (saving) return;
     if (isUploadingMedia) {
       toast.error("Please wait for photo uploads to complete.");
       return;
@@ -191,6 +278,10 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
       }
       if (problem.trim().length < 10 && solution.trim().length < 10) {
         toast.error("Please describe the problem or technical abstract before submitting.");
+        return;
+      }
+      if (kind === "team" && collaborators.length < 1) {
+        toast.error("Search and select at least 1 team member by email (or switch to Individual).");
         return;
       }
       if (!coverUrl) {
@@ -212,34 +303,44 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
       })),
     ];
 
-    const id = actions.saveProject(
-      {
-        title: cleanTitle,
-        departmentCode,
-        categorySlug,
-        tagline: tagline.trim() || "Draft engineering project on Build-X",
-        problem: problem.trim(),
-        solution: solution.trim(),
-        kind,
-        techs,
-        teamMembers: kind === "team" ? teamMembers.filter((m) => m.name.trim()) : [],
-        achievements: achievements.filter((achievement) => achievement.title.trim()),
-        repoUrl,
-        demoUrl,
-        videoUrl,
-        coverUrl: coverUrl || showcaseUrls[0] || undefined,
-        images: galleryImages.length ? galleryImages : undefined,
-      },
-      intent,
-      initial?.id,
-    );
+    setSaving(true);
+    try {
+      const res = await actions.saveProject(
+        {
+          title: cleanTitle,
+          departmentCode,
+          categorySlug,
+          tagline: tagline.trim() || "Draft engineering project on Build-X",
+          problem: problem.trim(),
+          solution: solution.trim(),
+          kind,
+          techs,
+          teamMembers: kind === "team" ? collaborators : [],
+          achievements: achievements.filter((achievement) => achievement.title.trim()),
+          repoUrl,
+          demoUrl,
+          videoUrl,
+          coverUrl: coverUrl || showcaseUrls[0] || undefined,
+          images: galleryImages.length ? galleryImages : undefined,
+        },
+        intent,
+        initial?.id,
+      );
 
-    if (intent === "draft") {
-      toast.success("Project saved as draft. You can continue anytime from Home or Your Projects.");
-      router.push("/projects");
-    } else {
-      toast.success("Project uploaded as Unverified. Admin review will update its status.");
-      router.push(`/projects/${id}`);
+      if (!res.ok || !res.id) {
+        toast.error(res.error ?? "Unable to save project.");
+        return;
+      }
+
+      if (intent === "draft") {
+        toast.success("Project saved as draft. You can continue anytime from Home or Your Projects.");
+        router.push("/projects");
+      } else {
+        toast.success("Project uploaded as Unverified. Admin review will update its status.");
+        router.push(`/projects/${res.id}`);
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -300,7 +401,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
         className="bg-card border-border grid gap-8 rounded-2xl border p-6 shadow-xs sm:p-8"
         onSubmit={(e) => {
           e.preventDefault();
-          handleSave("submit");
+          void handleSave("submit");
         }}
       >
         <section id="section-1" className="grid gap-4">
@@ -470,122 +571,220 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
           </div>
 
           {kind === "team" ? (
-            <div className="grid gap-2.5">
-              {teamMembers.map((member, idx) => (
-                <div
-                  key={idx}
-                  className="border-border/80 bg-muted/20 grid items-start gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_140px_1fr_auto]"
-                >
-                  <div className="grid gap-2">
-                    <Input
-                      value={member.name}
-                      aria-label="Collaborator name"
-                      onChange={(e) =>
-                        setTeamMembers((prev) =>
-                          prev.map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)),
-                        )
-                      }
-                      placeholder="Full Name"
-                    />
-                    <Input
-                      value={member.email}
-                      type="email"
-                      aria-label="Collaborator email"
-                      onChange={(e) =>
-                        setTeamMembers((prev) =>
-                          prev.map((m, i) => (i === idx ? { ...m, email: e.target.value } : m)),
-                        )
-                      }
-                      placeholder="Campus Email"
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Input
-                      value={member.rollNumber}
-                      aria-label="Roll number"
-                      onChange={(e) =>
-                        setTeamMembers((prev) =>
-                          prev.map((m, i) => (i === idx ? { ...m, rollNumber: e.target.value } : m)),
-                        )
-                      }
-                      placeholder="Roll Number"
-                    />
-                    <Input
-                      value={member.linkedinUrl}
-                      type="url"
-                      aria-label="Collaborator LinkedIn"
-                      onChange={(e) =>
-                        setTeamMembers((prev) =>
-                          prev.map((m, i) => (i === idx ? { ...m, linkedinUrl: e.target.value } : m)),
-                        )
-                      }
-                      placeholder="LinkedIn URL"
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Input
-                      value={member.roleLabel}
-                      aria-label="Role label"
-                      onChange={(e) =>
-                        setTeamMembers((prev) =>
-                          prev.map((m, i) => (i === idx ? { ...m, roleLabel: e.target.value } : m)),
-                        )
-                      }
-                      placeholder="Role (e.g. Co-Developer)"
-                    />
-                    <Input
-                      value={member.githubUrl}
-                      type="url"
-                      aria-label="Collaborator GitHub"
-                      onChange={(e) =>
-                        setTeamMembers((prev) =>
-                          prev.map((m, i) => (i === idx ? { ...m, githubUrl: e.target.value } : m)),
-                        )
-                      }
-                      placeholder="GitHub URL"
-                    />
-                  </div>
-                  {idx > 0 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Remove collaborator"
-                      onClick={() =>
-                        setTeamMembers((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-danger hover:text-danger"
-                    >
-                      <Trash2 className="size-4" aria-hidden />
-                    </Button>
-                  ) : (
-                    <span className="text-muted-foreground hidden px-2 text-xs sm:inline">Lead</span>
-                  )}
+            <div className="grid gap-4">
+              {/* Fixed Team Lead (3 fields only: Name, Email, Role) */}
+              <div className="border-border/80 bg-muted/25 grid gap-3 rounded-xl border p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                    <Lock className="text-muted-foreground size-3.5" aria-hidden />
+                    Team Lead (Fixed)
+                  </span>
+                  <span className="bg-accent-brand/10 text-accent-brand rounded-full px-2 py-0.5 text-[11px] font-semibold">
+                    Project Owner
+                  </span>
                 </div>
-              ))}
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField label="Name" htmlFor="lead-name">
+                    <Input
+                      id="lead-name"
+                      value={state.viewer.fullName}
+                      readOnly
+                      disabled
+                      className="bg-muted/60 cursor-not-allowed"
+                    />
+                  </FormField>
+                  <FormField label="Email" htmlFor="lead-email">
+                    <Input
+                      id="lead-email"
+                      type="email"
+                      value={state.viewer.email}
+                      readOnly
+                      disabled
+                      className="bg-muted/60 cursor-not-allowed"
+                    />
+                  </FormField>
+                  <FormField label="Role" htmlFor="lead-role">
+                    <Input
+                      id="lead-role"
+                      value="Team Lead"
+                      readOnly
+                      disabled
+                      className="bg-muted/60 cursor-not-allowed"
+                    />
+                  </FormField>
+                </div>
+              </div>
 
-              {teamMembers.length < 5 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTeamMembers((prev) => [
-                      ...prev,
-                      {
-                        name: "",
-                        rollNumber: "",
-                        roleLabel: "Collaborator",
-                        email: "",
-                        linkedinUrl: "",
-                        githubUrl: "",
-                      },
-                    ])
-                  }
-                  className="text-accent-brand inline-flex w-fit items-center gap-1.5 text-xs font-semibold hover:underline"
-                >
-                  <Plus className="size-3.5" aria-hidden />
-                  Add Team Collaborator ({teamMembers.length}/5)
-                </button>
-              ) : null}
+              {/* Email-only Team Collaborator Search Bar (max 4 collaborators) */}
+              <div className="grid gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="team-member-email-search" className="text-sm font-medium">
+                    Add Team Member by Email
+                  </label>
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {collaborators.length} / {MAX_TEAM_COLLABORATORS} collaborators added (max 5 total)
+                  </span>
+                </div>
+
+                {collaborators.length < MAX_TEAM_COLLABORATORS ? (
+                  <div className="relative">
+                    <div className="relative">
+                      <Search
+                        className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                        aria-hidden
+                      />
+                      <Input
+                        id="team-member-email-search"
+                        type="search"
+                        inputMode="email"
+                        value={memberEmailQuery}
+                        onChange={(e) => {
+                          setMemberEmailQuery(e.target.value);
+                          setLookupAttempted(false);
+                          setLookupError(null);
+                        }}
+                        placeholder="Enter college email prefix (e.g. 2024csm, 2024csm.r1, or full email)"
+                        className="pr-9 pl-9"
+                        autoComplete="off"
+                      />
+                      {lookupLoading ? (
+                        <Loader2
+                          className="text-muted-foreground absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin"
+                          aria-hidden
+                        />
+                      ) : null}
+                    </div>
+
+                    {cleanMemberQuery.length > 0 && !canQueryMemberEmail ? (
+                      <p className="text-muted-foreground mt-1.5 text-xs">
+                        Specify the branch after the batch year (e.g.{" "}
+                        <span className="font-mono">2024csm</span> or{" "}
+                        <span className="font-mono">2024csm.r1</span>) or include{" "}
+                        <span className="font-mono">@</span> to filter teammates.
+                      </p>
+                    ) : null}
+
+                    {canQueryMemberEmail && (lookupResults.length > 0 || lookupAttempted || lookupError) ? (
+                      <div
+                        role="listbox"
+                        aria-label="Matching team members by email"
+                        className="bg-popover border-border mt-1.5 max-h-72 overflow-y-auto rounded-xl border shadow-md"
+                      >
+                        {lookupError ? (
+                          <p className="text-destructive px-3.5 py-2.5 text-xs font-medium">
+                            {lookupError}
+                          </p>
+                        ) : lookupResults.length === 0 ? (
+                          <p className="text-muted-foreground px-3.5 py-2.5 text-xs">
+                            No registered Build-X account found matching &ldquo;{cleanMemberQuery}&rdquo;.
+                          </p>
+                        ) : (
+                          <>
+                            <div className="bg-muted/60 text-muted-foreground sticky top-0 z-10 border-b px-3.5 py-1.5 text-[11px] font-medium backdrop-blur-xs">
+                              {lookupResults.length} matching teammate{lookupResults.length === 1 ? "" : "s"} — select a name to add
+                            </div>
+                            {lookupResults.map((match) => {
+                              const alreadyAdded = collaborators.some(
+                                (c) =>
+                                  (c.userId && c.userId === match.id) ||
+                                  (c.email && c.email.toLowerCase() === match.email.toLowerCase()),
+                              );
+                              return (
+                                <button
+                                  key={match.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={alreadyAdded}
+                                  disabled={alreadyAdded}
+                                  onClick={() => handleSelectCollaborator(match)}
+                                  className="hover:bg-accent disabled:bg-muted/40 flex w-full items-center justify-between gap-3 border-b px-3.5 py-2.5 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold">{match.fullName}</p>
+                                    <p className="text-muted-foreground truncate text-xs">
+                                      {match.email}
+                                      {match.rollNumber ? ` · ${match.rollNumber}` : ""}
+                                      {match.departmentCode ? ` · ${match.departmentCode}` : ""}
+                                    </p>
+                                  </div>
+                                  <span className="text-accent-brand shrink-0 text-xs font-semibold">
+                                    {alreadyAdded ? "Added" : "Select"}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="border-border bg-muted/30 text-muted-foreground rounded-lg border px-3 py-2 text-xs">
+                    Maximum of {MAX_TEAM_COLLABORATORS} collaborators reached (5 total team members including Team Lead). Remove a member to add someone else.
+                  </p>
+                )}
+              </div>
+
+              {/* Selected Team Collaborators (Name & Roll Number locked from DB; Role editable) */}
+              {collaborators.length > 0 ? (
+                <div className="grid gap-2.5">
+                  {collaborators.map((member, idx) => (
+                    <div
+                      key={member.userId ?? `${member.name}-${idx}`}
+                      className="border-border/80 bg-muted/20 grid items-end gap-3 rounded-xl border p-3.5 sm:grid-cols-[1fr_160px_1fr_auto]"
+                    >
+                      <FormField label="Member Name" htmlFor={`collab-name-${idx}`}>
+                        <Input
+                          id={`collab-name-${idx}`}
+                          value={member.name}
+                          readOnly
+                          disabled
+                          className="bg-muted/60 cursor-not-allowed"
+                        />
+                      </FormField>
+                      <FormField label="Roll Number" htmlFor={`collab-roll-${idx}`}>
+                        <Input
+                          id={`collab-roll-${idx}`}
+                          value={member.rollNumber || "—"}
+                          readOnly
+                          disabled
+                          className="bg-muted/60 cursor-not-allowed"
+                        />
+                      </FormField>
+                      <FormField label="Role in Project" htmlFor={`collab-role-${idx}`}>
+                        <Input
+                          id={`collab-role-${idx}`}
+                          value={member.roleLabel}
+                          onChange={(e) =>
+                            setCollaborators((prev) =>
+                              prev.map((m, i) =>
+                                i === idx ? { ...m, roleLabel: e.target.value } : m,
+                              ),
+                            )
+                          }
+                          placeholder="e.g. Frontend Developer"
+                        />
+                      </FormField>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remove ${member.name}`}
+                        onClick={() =>
+                          setCollaborators((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-danger hover:text-danger"
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted-foreground rounded-xl border border-dashed px-3.5 py-3 text-xs">
+                  No team collaborators selected yet. Search by registered email above and select a teammate&apos;s name to add them.
+                </p>
+              )}
             </div>
           ) : (
             <div className="border-border/80 bg-muted/30 rounded-xl border p-4 text-sm">
@@ -910,18 +1109,26 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
             <Button
               type="button"
               variant="outline"
-              disabled={isUploadingMedia}
-              onClick={() => handleSave("draft")}
+              disabled={isUploadingMedia || saving}
+              onClick={() => void handleSave("draft")}
             >
-              <Save className="size-4" aria-hidden />
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <Save className="size-4" aria-hidden />
+              )}
               Save as Draft
             </Button>
             <Button
               type="submit"
-              disabled={isUploadingMedia}
+              disabled={isUploadingMedia || saving}
               className="bg-accent-brand hover:bg-accent-brand/90 text-white"
             >
-              <ShieldCheck className="size-4" aria-hidden />
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <ShieldCheck className="size-4" aria-hidden />
+              )}
               Upload Project
             </Button>
           </div>

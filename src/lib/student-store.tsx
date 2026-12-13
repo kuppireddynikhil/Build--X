@@ -21,7 +21,6 @@ import type {
   ProjectInviteItem,
   ProjectKind,
   ProjectAchievement,
-  ProjectStatus,
   StudentCertificate,
   StudentComment,
   StudentProfile,
@@ -72,30 +71,6 @@ export type StudentStoreState = {
   supportTickets: SupportTicket[];
   savedProjectIds: string[];
 };
-
-const DISCONNECTED_PREVIEW_KEY = "buildx_db_disconnected_preview";
-
-function isDisconnectedPreviewActive(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.sessionStorage.getItem(DISCONNECTED_PREVIEW_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function setDisconnectedPreviewActive(active: boolean) {
-  if (typeof window === "undefined") return;
-  try {
-    if (active) {
-      window.sessionStorage.setItem(DISCONNECTED_PREVIEW_KEY, "1");
-    } else {
-      window.sessionStorage.removeItem(DISCONNECTED_PREVIEW_KEY);
-    }
-  } catch {
-    // Ignore storage access restrictions
-  }
-}
 
 function createInitialState(): StudentStoreState {
   return {
@@ -151,12 +126,11 @@ export type SaveProjectInput = {
   kind: ProjectKind;
   techs: string[];
   teamMembers: {
+    userId?: string;
     name: string;
     rollNumber: string;
     roleLabel: string;
     email?: string;
-    linkedinUrl?: string;
-    githubUrl?: string;
   }[];
   achievements?: ProjectAchievement[];
   repoUrl?: string;
@@ -167,7 +141,11 @@ export type SaveProjectInput = {
 };
 
 type StudentStoreActions = {
-  saveProject: (input: SaveProjectInput, intent: "draft" | "submit", existingId?: string) => string;
+  saveProject: (
+    input: SaveProjectInput,
+    intent: "draft" | "submit",
+    existingId?: string,
+  ) => Promise<{ ok: boolean; id?: string; error?: string }>;
   submitProject: (projectId: string) => void;
   deleteProject: (projectId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleUpvote: (projectId: string) => void;
@@ -226,8 +204,6 @@ type StudentStoreActions = {
     body: string,
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   markSupportTicketRead: (ticketId: string) => void;
-  checkDatabaseConnection: () => Promise<{ configured: boolean; connected: boolean }>;
-  enterDisconnectedHome: () => void;
   refreshPortalData: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -248,19 +224,8 @@ type StoreContextValue = {
 async function fetchPortalMeAndCommit() {
   try {
     const res = await fetch("/api/portal/me", { cache: "no-store" });
-    if (!res.ok) {
-      commitState(() => ({
-        ...createInitialState(),
-        authMode: "unconfigured",
-        authLoading: false,
-        signedOut: !isDisconnectedPreviewActive(),
-      }));
-      return;
-    }
-
     const data = (await res.json()) as {
       configured: boolean;
-      connected?: boolean;
       authenticated: boolean;
       viewer?: StudentProfile;
       departments?: DepartmentOption[];
@@ -279,19 +244,15 @@ async function fetchPortalMeAndCommit() {
       supportTickets?: SupportTicket[];
     };
 
-    const isConnected = data.configured && data.connected !== false;
-
-    if (!isConnected) {
+    if (!data.configured) {
       commitState(() => ({
         ...createInitialState(),
         authMode: "unconfigured",
         authLoading: false,
-        signedOut: !isDisconnectedPreviewActive(),
+        signedOut: true,
       }));
       return;
     }
-
-    setDisconnectedPreviewActive(false);
 
     if (!data.authenticated || !data.viewer) {
       commitState(() => ({
@@ -349,132 +310,29 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
 
   const actions = useMemo<StudentStoreActions>(
     () => ({
-      saveProject(input, intent, existingId) {
-        const now = new Date().toISOString();
-        const id = existingId || `proj-${crypto.randomUUID().slice(0, 8)}`;
-        const categoryObj = CATEGORY_TAGS.find((c) => c.slug === input.categorySlug);
-        const status: ProjectStatus = intent === "submit" ? "unverified" : "draft";
+      async saveProject(input, intent, existingId) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required to save projects." };
+        }
 
-        commitState((prev) => {
-          const existing = existingId ? prev.projects.find((p) => p.id === existingId) : undefined;
-          const cover = input.coverUrl?.trim() || existing?.coverUrl || "/images/covers/ai.svg";
-          const gallery =
-            input.images && input.images.length > 0
-              ? input.images
-              : [{ url: cover, alt: input.title }];
-          const builtMembers =
-            input.kind === "team" && input.teamMembers.length
-              ? input.teamMembers.map((m, idx) => ({
-                  id: idx === 0 ? prev.viewer.id : `member-${idx}-${id}`,
-                  name: m.name,
-                  rollNumber: m.rollNumber || null,
-                  handle: slugify(m.name),
-                  avatarUrl: idx === 0 ? prev.viewer.avatarUrl : null,
-                  departmentCode: input.departmentCode,
-                  role: (idx === 0 ? "lead" : "member") as "lead" | "member",
-                  roleLabel: m.roleLabel || (idx === 0 ? "Team Lead" : "Collaborator"),
-                  email: m.email?.trim() || null,
-                  linkedinUrl: m.linkedinUrl?.trim() || null,
-                  githubUrl: m.githubUrl?.trim() || null,
-                }))
-              : [
-                  {
-                    id: prev.viewer.id,
-                    name: prev.viewer.fullName,
-                    rollNumber: prev.viewer.rollNumber,
-                    handle: prev.viewer.handle,
-                    avatarUrl: prev.viewer.avatarUrl,
-                    departmentCode: prev.viewer.departmentCode,
-                    role: "lead" as const,
-                    roleLabel: "Author",
-                    email: prev.viewer.email,
-                    linkedinUrl: prev.viewer.linkedinUrl,
-                    githubUrl: prev.viewer.githubUrl,
-                  },
-                ];
-
-          const updatedProject: StudentProject = {
-            id,
-            slug: existing?.slug || `${slugify(input.title)}-${id.slice(-4)}`,
-            title: input.title,
-            tagline: input.tagline,
-            problem: input.problem,
-            solution: input.solution,
-            impact: input.impact ?? "",
-            kind: input.kind,
-            status,
-            ownerId: prev.viewer.id,
-            departmentCode: input.departmentCode,
-            academicYearLabel: "2024–25",
-            repoUrl: input.repoUrl?.trim() || null,
-            demoUrl: input.demoUrl?.trim() || null,
-            videoUrl: input.videoUrl?.trim() || null,
-            coverUrl: cover,
-            images: gallery,
-            links: existing?.links ?? [],
-            tags: categoryObj ? [categoryObj] : [],
-            techs: input.techs,
-            members: builtMembers,
-            achievements: input.achievements ?? existing?.achievements ?? [],
-            upvoteCount: existing?.upvoteCount ?? 0,
-            upvotedByMe: existing?.upvotedByMe ?? false,
-            readinessScore: existing?.readinessScore ?? null,
-            verifiedBy: intent === "submit" ? "Unverified" : null,
-            submittedAt: intent === "submit" ? now : existing?.submittedAt ?? null,
-            publishedAt: existing?.publishedAt ?? null,
-            featuredAt: existing?.featuredAt ?? null,
-            createdAt: existing?.createdAt ?? now,
-            updatedAt: now,
-            history: [
-              ...(existing?.history ?? []),
-              {
-                id: `hist-${crypto.randomUUID().slice(0, 6)}`,
-                toStatus: status,
-                note:
-                  intent === "submit"
-                    ? "Uploaded as Unverified project"
-                    : "Saved as draft",
-                createdAt: now,
-              },
-            ],
-            latestReview: existing?.latestReview ?? null,
-          };
-
-          const projects = existing
-            ? prev.projects.map((p) => (p.id === id ? updatedProject : p))
-            : [updatedProject, ...prev.projects];
-
-          const notifications = [
-            {
-              id: `notif-${crypto.randomUUID().slice(0, 6)}`,
-              type:
-                intent === "submit"
-                  ? "project.status_changed"
-                  : existing
-                    ? "project.updated"
-                    : "project.uploaded",
-              title:
-                intent === "submit"
-                  ? `"${input.title}" uploaded as Unverified`
-                  : existing
-                    ? `Project updated: "${input.title}"`
-                    : `Project draft saved: "${input.title}"`,
-              body:
-                intent === "submit"
-                  ? "Your project is listed under Unverified until an admin marks it In Review or Verified."
-                  : "Notification recorded for you and Build-X Admin.",
-              href: `/projects/${id}`,
-              readAt: null,
-              createdAt: now,
-            },
-            ...prev.notifications,
-          ];
-
-          return { ...prev, projects, notifications };
-        });
-
-        syncSupabaseAction({ action: "saveProject", intent, existingId, input });
-        return id;
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "saveProject", intent, existingId, input }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; id?: string; error?: string }
+            | null;
+          if (!res.ok || !data?.ok || !data.id) {
+            return { ok: false, error: data?.error ?? "Unable to save project." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true, id: data.id };
+        } catch {
+          return { ok: false, error: "Network error while saving project." };
+        }
       },
 
       submitProject(projectId) {
@@ -870,7 +728,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                 type: "guidance.created",
                 title: `Guidance ticket #${nextNum} submitted`,
                 body: created.subject,
-                href: "/guidance",
+                href: "/projects/new?mode=guidance",
                 readAt: null,
                 createdAt: now,
               },
@@ -1091,32 +949,8 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         }));
       },
 
-      async checkDatabaseConnection() {
-        try {
-          const res = await fetch("/api/portal/me", { cache: "no-store" });
-          if (!res.ok) return { configured: false, connected: false };
-          const data = (await res.json()) as { configured?: boolean; connected?: boolean };
-          const configured = Boolean(data.configured);
-          const connected = configured && data.connected !== false;
-          return { configured, connected };
-        } catch {
-          return { configured: false, connected: false };
-        }
-      },
-
-      enterDisconnectedHome() {
-        setDisconnectedPreviewActive(true);
-        commitState(() => ({
-          ...createInitialState(),
-          authMode: "unconfigured",
-          authLoading: false,
-          signedOut: false,
-        }));
-      },
-
       async signOut() {
         const currentState = getSnapshot();
-        setDisconnectedPreviewActive(false);
         if (currentState.authMode === "supabase") {
           await fetch("/api/auth/logout", { method: "POST" });
         }

@@ -167,18 +167,16 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   className="rounded-full"
                 >
                   <Avatar className="size-8">
-                    {user.avatarUrl ? (
-                      <AvatarImage src={user.avatarUrl} alt={user.fullName || "Student"} />
-                    ) : null}
-                    <AvatarFallback>{initials(user.fullName || "Build X")}</AvatarFallback>
+                    {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={user.fullName} /> : null}
+                    <AvatarFallback>{initials(user.fullName)}</AvatarFallback>
                   </Avatar>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel className="truncate">
-                  {user.fullName || "Guest Student"}
+                  {user.fullName}
                   <span className="text-muted-foreground block truncate text-xs font-normal">
-                    {user.email || "Database disconnected"}
+                    {user.email}
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
@@ -192,7 +190,9 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   onClick={async () => {
                     await actions.signOut();
                     toast.success("Signed out.");
-                    router.push("/login");
+                    if (state.authMode === "supabase") {
+                      router.push("/login");
+                    }
                   }}
                 >
                   <LogOut className="size-4" aria-hidden /> Log out
