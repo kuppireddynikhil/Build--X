@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   MAX_SCREENSHOT_BYTES,
@@ -66,7 +67,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Malformed ticket payload." }, { status: 400 });
   }
 
-  const { data: deptRows } = await supabase.from("departments").select("code");
+  const [{ data: deptRows }, { data: studentProfile }] = await Promise.all([
+    supabase.from("departments").select("code"),
+    supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+  ]);
   const validDepts = (deptRows ?? []).map((d) => d.code);
 
   const files = formData
@@ -203,6 +207,21 @@ export async function POST(request: Request) {
       };
     }),
   );
+
+  // Notify admin & support staff accounts alongside the student notification
+  const studentDisplayName = studentProfile?.full_name || user.email || "Student";
+  const cleanSubject = sanitizePlainText(parsed.subject.trim());
+  await notifyUserAndAdmins({
+    supabase,
+    userId: user.id,
+    type: "support.ticket_created",
+    userTitle: `Support ticket ${ticketRow.reference_number} submitted`,
+    userBody: cleanSubject,
+    adminTitle: `New support ticket ${ticketRow.reference_number} raised`,
+    adminBody: `${studentDisplayName} (${parsed.departmentCode}): ${cleanSubject}`,
+    href: "/help",
+    skipUserInsert: true, // create_help_support_ticket RPC already inserts student notification
+  });
 
   return NextResponse.json(
     {

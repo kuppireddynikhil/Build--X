@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { INITIAL_NOTIFICATION_PREFS } from "@/lib/seed-data";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { deleteProjectMediaFromR2 } from "@/lib/storage/r2";
+import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { slugify } from "@/lib/utils";
+import { isProjectEditableStatus, slugify } from "@/lib/utils";
 
 type ActionBody =
   | {
@@ -40,9 +42,11 @@ type ActionBody =
         demoUrl?: string;
         videoUrl?: string;
         coverUrl?: string;
+        images?: { url: string; alt: string | null }[];
       };
     }
   | { action: "submitProject"; projectId: string }
+  | { action: "deleteProject"; projectId: string }
   | { action: "toggleUpvote"; projectId: string }
   | { action: "toggleSaveProject"; projectId: string }
   | { action: "addComment"; projectId: string; body: string; parentId?: string | null }
@@ -140,14 +144,44 @@ export async function POST(request: Request) {
 
     case "saveProject": {
       const now = new Date().toISOString();
-      const status = payload.intent === "submit" ? "submitted" : "draft";
+      const status = payload.intent === "submit" ? "unverified" : "draft";
       const inp = payload.input;
-      const cover = inp.coverUrl || "/images/covers/ai.svg";
+      const cover = inp.coverUrl?.trim() || "/images/covers/ai.svg";
+      const normalizedImages =
+        Array.isArray(inp.images) && inp.images.length > 0
+          ? inp.images
+              .filter((img) => img && typeof img.url === "string" && img.url.trim().length > 0)
+              .slice(0, 4)
+              .map((img) => ({ url: img.url.trim(), alt: img.alt ?? inp.title }))
+          : [{ url: cover, alt: inp.title }];
       const tags = inp.categorySlug
         ? [{ name: inp.categorySlug.toUpperCase(), slug: inp.categorySlug, kind: "category" }]
         : [];
 
       if (payload.existingId) {
+        const { data: existingProj } = await supabase
+          .from("projects")
+          .select("id, owner_id, status")
+          .eq("id", payload.existingId)
+          .maybeSingle();
+
+        if (!existingProj || existingProj.owner_id !== user.id) {
+          return NextResponse.json(
+            { ok: false, error: "Project not found or not editable by your account." },
+            { status: 404 },
+          );
+        }
+
+        if (!isProjectEditableStatus(existingProj.status)) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: "Only Draft, Revision Required, and Unverified projects can be edited.",
+            },
+            { status: 403 },
+          );
+        }
+
         const { error } = await supabase
           .from("projects")
           .update({
@@ -163,15 +197,37 @@ export async function POST(request: Request) {
             demo_url: inp.demoUrl?.trim() || null,
             video_url: inp.videoUrl?.trim() || null,
             cover_url: cover,
+            images: normalizedImages,
             techs: inp.techs,
             tags,
             submitted_at: payload.intent === "submit" ? now : null,
-            verified_by: payload.intent === "submit" ? "Pending Admin Review" : null,
+            verified_by: payload.intent === "submit" ? "Unverified" : null,
             updated_at: now,
           })
           .eq("id", payload.existingId)
           .eq("owner_id", user.id);
         if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+
+        await notifyUserAndAdmins({
+          supabase,
+          userId: user.id,
+          type: payload.intent === "submit" ? "project.status_changed" : "project.updated",
+          userTitle:
+            payload.intent === "submit"
+              ? `"${inp.title}" uploaded as Unverified`
+              : `Project updated: "${inp.title}"`,
+          userBody:
+            payload.intent === "submit"
+              ? "Listed under Unverified until an admin marks it In Review or Verified."
+              : "Your changes to this project were saved successfully.",
+          adminTitle:
+            payload.intent === "submit"
+              ? `Unverified project uploaded: "${inp.title}"`
+              : `Project edited by ${profile.full_name}`,
+          adminBody: `${profile.full_name} (${inp.departmentCode}) updated "${inp.title}".`,
+          href: `/projects/${payload.existingId}`,
+        });
+
         return NextResponse.json({ ok: true, id: payload.existingId });
       }
 
@@ -194,10 +250,11 @@ export async function POST(request: Request) {
         demo_url: inp.demoUrl?.trim() || null,
         video_url: inp.videoUrl?.trim() || null,
         cover_url: cover,
+        images: normalizedImages,
         techs: inp.techs,
         tags,
         submitted_at: payload.intent === "submit" ? now : null,
-        verified_by: payload.intent === "submit" ? "Pending Admin Review" : null,
+        verified_by: payload.intent === "submit" ? "Unverified" : null,
       });
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
 
@@ -212,33 +269,120 @@ export async function POST(request: Request) {
         role_label: "Author",
       });
 
-      if (payload.intent === "submit") {
-        await supabase.from("notifications").insert({
-          user_id: user.id,
-          type: "project.status_changed",
-          title: `"${inp.title}" submitted for review`,
-          body: "Your project is queued for Build-X Admin Verification.",
-          href: `/projects/${id}`,
-        });
-      }
+      await notifyUserAndAdmins({
+        supabase,
+        userId: user.id,
+        type: payload.intent === "submit" ? "project.status_changed" : "project.uploaded",
+        userTitle:
+          payload.intent === "submit"
+            ? `"${inp.title}" uploaded as Unverified`
+            : `Project draft saved: "${inp.title}"`,
+        userBody:
+          payload.intent === "submit"
+            ? "Listed under Unverified until an admin marks it In Review or Verified."
+            : "Saved to Drafts in Your Projects. Upload anytime when ready.",
+        adminTitle:
+          payload.intent === "submit"
+            ? `New unverified project uploaded by ${profile.full_name}`
+            : `New project draft created by ${profile.full_name}`,
+        adminBody: `"${inp.title}" (${inp.departmentCode}) — status: ${status}.`,
+        href: `/projects/${id}`,
+      });
 
       return NextResponse.json({ ok: true, id });
     }
 
     case "submitProject": {
       const now = new Date().toISOString();
-      const { error } = await supabase
+      const { data: submittedRow, error } = await supabase
         .from("projects")
         .update({
-          status: "submitted",
+          status: "unverified",
           submitted_at: now,
           updated_at: now,
-          verified_by: "Pending Admin Review",
+          verified_by: "Unverified",
         })
         .eq("id", payload.projectId)
-        .eq("owner_id", user.id);
+        .eq("owner_id", user.id)
+        .select("id, title, department_code")
+        .single();
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+
+      await notifyUserAndAdmins({
+        supabase,
+        userId: user.id,
+        type: "project.status_changed",
+        userTitle: `"${submittedRow.title}" uploaded as Unverified`,
+        userBody: "Listed under Unverified until an admin starts review.",
+        adminTitle: `Unverified project uploaded: "${submittedRow.title}"`,
+        adminBody: `${profile.full_name} (${submittedRow.department_code}) uploaded "${submittedRow.title}" to Unverified.`,
+        href: `/projects/${submittedRow.id}`,
+      });
+
       return NextResponse.json({ ok: true });
+    }
+
+    case "deleteProject": {
+      const { data: existingProj, error: lookupErr } = await supabase
+        .from("projects")
+        .select("id, title, department_code, owner_id, status, cover_url, images")
+        .eq("id", payload.projectId)
+        .maybeSingle();
+
+      if (lookupErr || !existingProj || existingProj.owner_id !== user.id) {
+        return NextResponse.json(
+          { ok: false, error: "Project not found or not owned by your account." },
+          { status: 404 },
+        );
+      }
+
+      if (!isProjectEditableStatus(existingProj.status)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Only Draft, Revision Required, and Unverified projects can be deleted.",
+          },
+          { status: 403 },
+        );
+      }
+
+      const galleryUrls = Array.isArray(existingProj.images)
+        ? existingProj.images
+            .map((img: { url?: unknown }) => (typeof img?.url === "string" ? img.url : null))
+            .filter((u: string | null): u is string => Boolean(u))
+        : [];
+      const allMediaUrls = [existingProj.cover_url, ...galleryUrls];
+
+      const { error: deleteErr } = await supabase
+        .from("projects")
+        .delete()
+        .eq("id", payload.projectId)
+        .eq("owner_id", user.id);
+
+      if (deleteErr) {
+        return NextResponse.json({ ok: false, error: deleteErr.message }, { status: 400 });
+      }
+
+      const r2Result = await deleteProjectMediaFromR2(allMediaUrls, user.id);
+      if (r2Result.errors.length > 0) {
+        console.warn("Partial R2 media cleanup errors during project deletion:", r2Result.errors);
+      }
+
+      await notifyUserAndAdmins({
+        supabase,
+        userId: user.id,
+        type: "project.deleted",
+        userTitle: `Project deleted: "${existingProj.title}"`,
+        userBody: "Your project and its uploaded media have been removed.",
+        adminTitle: `Project deleted by ${profile.full_name}`,
+        adminBody: `${profile.full_name} (${existingProj.department_code}) deleted "${existingProj.title}" (${existingProj.status}).`,
+        href: "/projects",
+      });
+
+      return NextResponse.json({
+        ok: true,
+        deletedR2Keys: r2Result.deletedKeys,
+      });
     }
 
     case "toggleUpvote": {

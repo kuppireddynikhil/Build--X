@@ -8,7 +8,6 @@ import {
   FolderKanban,
   Headset,
   House,
-  LifeBuoy,
   Mail,
   Settings,
   Sparkles,
@@ -31,7 +30,6 @@ export const portalNav: NavGroup[] = [
   {
     label: "Grow",
     items: [
-      { title: "Guidance", href: "/guidance", icon: LifeBuoy, shortcut: "g u" },
       { title: "Networking", href: "/network", icon: Sparkles, shortcut: "g n" },
       { title: "Organizations", href: "/organizations", icon: Building2 },
       { title: "Events", href: "/events", icon: CalendarDays, shortcut: "g e" },

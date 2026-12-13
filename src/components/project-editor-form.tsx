@@ -4,18 +4,21 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
-import { COVER_PRESETS } from "@/lib/seed-data";
+import { uploadImageFile } from "@/lib/storage/client-upload";
 import { useStudentStore } from "@/lib/student-store";
 import type { ProjectKind, StudentProject } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   CheckCircle2,
+  ImagePlus,
   Lightbulb,
+  Loader2,
   Plus,
   Save,
   ShieldCheck,
   Trash2,
   Trophy,
+  Upload,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -85,12 +88,79 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
   const [repoUrl, setRepoUrl] = useState(initial?.repoUrl ?? "");
   const [demoUrl, setDemoUrl] = useState(initial?.demoUrl ?? "");
   const [videoUrl, setVideoUrl] = useState(initial?.videoUrl ?? "");
-  const [coverUrl, setCoverUrl] = useState(initial?.coverUrl ?? COVER_PRESETS[0]!.url);
+  const [coverUrl, setCoverUrl] = useState(initial?.coverUrl ?? "");
+  const [showcaseUrls, setShowcaseUrls] = useState<string[]>(() => {
+    if (!initial?.images?.length) return [];
+    const cover = initial.coverUrl ?? "";
+    return initial.images
+      .map((img) => img.url)
+      .filter((url) => url && url !== cover)
+      .slice(0, 3);
+  });
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingShowcase, setUploadingShowcase] = useState(false);
 
+  const isUploadingMedia = uploadingCover || uploadingShowcase;
   const step1Done = title.trim().length >= 3 && tagline.trim().length >= 10;
   const step2Done = problem.trim().length >= 15 || solution.trim().length >= 15;
   const step3Done = kind === "solo" || teamMembers.length >= 2;
-  const step4Done = !!coverUrl;
+  const step4Done = Boolean(coverUrl) && showcaseUrls.length >= 2 && showcaseUrls.length <= 3;
+
+  const handleCoverUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingCover(true);
+    try {
+      const uploaded = await uploadImageFile(file, "project-cover");
+      if (!uploaded.ok) {
+        toast.error(uploaded.error);
+        return;
+      }
+      setCoverUrl(uploaded.url);
+      if (uploaded.warning) {
+        toast.warning(uploaded.warning);
+      } else {
+        toast.success("Cover photo uploaded to Cloudflare R2.");
+      }
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const handleShowcaseUpload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const remainingSlots = 3 - showcaseUrls.length;
+    if (remainingSlots <= 0) {
+      toast.error("You can upload at most 3 project showcase photos.");
+      return;
+    }
+
+    const picked = Array.from(files).slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      toast.warning(`Only ${remainingSlots} showcase slot(s) remaining (maximum 3).`);
+    }
+
+    setUploadingShowcase(true);
+    try {
+      const added: string[] = [];
+      for (const file of picked) {
+        const uploaded = await uploadImageFile(file, "project-gallery");
+        if (!uploaded.ok) {
+          toast.error(uploaded.error);
+          continue;
+        }
+        if (uploaded.warning) {
+          toast.warning(uploaded.warning);
+        }
+        added.push(uploaded.url);
+      }
+      if (added.length) {
+        setShowcaseUrls((prev) => [...prev, ...added].slice(0, 3));
+        toast.success(`${added.length} showcase photo(s) uploaded.`);
+      }
+    } finally {
+      setUploadingShowcase(false);
+    }
+  };
 
   const addTech = () => {
     const clean = newTech.trim();
@@ -106,6 +176,10 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
   };
 
   const handleSave = (intent: "draft" | "submit") => {
+    if (isUploadingMedia) {
+      toast.error("Please wait for photo uploads to complete.");
+      return;
+    }
     if (!title.trim()) {
       toast.error("Please enter a project title first.");
       return;
@@ -119,11 +193,28 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
         toast.error("Please describe the problem or technical abstract before submitting.");
         return;
       }
+      if (!coverUrl) {
+        toast.error("Please upload 1 Cover Photo for your project.");
+        return;
+      }
+      if (showcaseUrls.length < 2 || showcaseUrls.length > 3) {
+        toast.error("Please upload 2 to 3 Project Showcase Photos below the cover photo.");
+        return;
+      }
     }
+
+    const cleanTitle = title.trim();
+    const galleryImages = [
+      ...(coverUrl ? [{ url: coverUrl, alt: `${cleanTitle} cover photo` }] : []),
+      ...showcaseUrls.map((url, idx) => ({
+        url,
+        alt: `${cleanTitle} showcase photo ${idx + 1}`,
+      })),
+    ];
 
     const id = actions.saveProject(
       {
-        title: title.trim(),
+        title: cleanTitle,
         departmentCode,
         categorySlug,
         tagline: tagline.trim() || "Draft engineering project on Build-X",
@@ -136,7 +227,8 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
         repoUrl,
         demoUrl,
         videoUrl,
-        coverUrl,
+        coverUrl: coverUrl || showcaseUrls[0] || undefined,
+        images: galleryImages.length ? galleryImages : undefined,
       },
       intent,
       initial?.id,
@@ -146,7 +238,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
       toast.success("Project saved as draft. You can continue anytime from Home or Your Projects.");
       router.push("/projects");
     } else {
-      toast.success("Project submitted for Admin Verification!");
+      toast.success("Project uploaded as Unverified. Admin review will update its status.");
       router.push(`/projects/${id}`);
     }
   };
@@ -615,51 +707,222 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
             </FormField>
           </div>
 
-          <FormField label="Demo Video URL (optional)" htmlFor="p-video">
+          <FormField
+            label="Demo Video Link (Upload Drive link)"
+            htmlFor="p-video"
+            description="Upload your demo video to Google Drive, enable link access ('Anyone with the link'), and paste the Drive URL here (YouTube and Loom links are also supported)."
+          >
             <Input
               id="p-video"
               type="url"
               value={videoUrl}
               onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="https://youtube.com/watch?v=..."
+              placeholder="https://drive.google.com/file/d/.../view"
             />
           </FormField>
 
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">Select Cover Media Showcase</span>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-              {COVER_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => setCoverUrl(preset.url)}
-                  aria-label={preset.label}
-                  aria-pressed={coverUrl === preset.url}
+          <div className="grid gap-5 border-t pt-4">
+            {/* Cover Photo Upload (1 photo) */}
+            <div className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-sm font-semibold">
+                    Upload Cover Photo <span className="text-destructive">*</span>
+                  </span>
+                  <p className="text-muted-foreground text-xs">
+                    Primary thumbnail shown on cards and first in the project gallery (PNG, JPG, JPEG, WebP up to 5 MB).
+                  </p>
+                </div>
+                <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-0.5 text-[11px] font-medium">
+                  {coverUrl ? "1 / 1 Uploaded" : "0 / 1 Required"}
+                </span>
+              </div>
+
+              {coverUrl ? (
+                <div className="border-border bg-muted/20 relative overflow-hidden rounded-xl border sm:max-w-md">
+                  <div className="aspect-video w-full overflow-hidden">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={coverUrl}
+                      alt="Uploaded project cover photo"
+                      className="size-full object-cover"
+                    />
+                  </div>
+                  <div className="bg-background/90 flex items-center justify-between gap-2 border-t px-3 py-2">
+                    <span className="text-xs font-medium">Cover Photo</span>
+                    <div className="flex items-center gap-2">
+                      <label className="border-border hover:bg-accent inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition">
+                        {uploadingCover ? (
+                          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                        ) : (
+                          <Upload className="size-3.5" aria-hidden />
+                        )}
+                        Replace
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingCover}
+                          className="sr-only"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            void handleCoverUpload(file);
+                          }}
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive h-7 px-2 text-xs"
+                        onClick={() => setCoverUrl("")}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden /> Remove
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <label
                   className={cn(
-                    "relative aspect-video overflow-hidden rounded-xl border-2 transition",
-                    coverUrl === preset.url
-                      ? "border-accent-brand ring-accent-brand/25 ring-2"
-                      : "border-border opacity-80 hover:opacity-100",
+                    "border-border bg-muted/20 hover:bg-muted/40 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-6 py-8 text-center transition",
+                    uploadingCover && "pointer-events-none opacity-60",
                   )}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={preset.url} alt={preset.label} className="size-full object-cover" />
-                </button>
-              ))}
+                  {uploadingCover ? (
+                    <Loader2 className="text-accent-brand size-7 animate-spin" aria-hidden />
+                  ) : (
+                    <Upload className="text-accent-brand size-7" aria-hidden />
+                  )}
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold">
+                      {uploadingCover ? "Uploading Cover Photo to R2..." : "Click to Upload Cover Photo"}
+                    </p>
+                    <p className="text-muted-foreground text-xs">
+                      Stored securely in Cloudflare R2 · Recommended 16:9 landscape
+                    </p>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={uploadingCover}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      void handleCoverUpload(file);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Project Detail Showcase Photos (2 to 3 images -> 3 to 4 total with cover) */}
+            <div className="grid gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-sm font-semibold">
+                    Upload Project Showcase Photos (2–3 Photos) <span className="text-destructive">*</span>
+                  </span>
+                  <p className="text-muted-foreground text-xs">
+                    Upload 2 to 3 additional screenshots, hardware photos, or diagrams for the project gallery (3 to 4 total photos including Cover Photo).
+                  </p>
+                </div>
+                <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums">
+                  {showcaseUrls.length} / 3 Showcase · {(coverUrl ? 1 : 0) + showcaseUrls.length} Total
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {showcaseUrls.map((url, idx) => (
+                  <div
+                    key={`${url}-${idx}`}
+                    className="border-border bg-muted/20 relative overflow-hidden rounded-xl border"
+                  >
+                    <div className="aspect-video w-full overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`Project showcase photo ${idx + 1}`}
+                        className="size-full object-cover"
+                      />
+                    </div>
+                    <div className="bg-background/90 flex items-center justify-between border-t px-2.5 py-1.5">
+                      <span className="text-muted-foreground text-xs font-medium">
+                        Showcase #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShowcaseUrls((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
+                        }
+                        aria-label={`Remove showcase photo ${idx + 1}`}
+                        className="text-destructive hover:bg-destructive/10 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium transition"
+                      >
+                        <X className="size-3.5" aria-hidden /> Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {showcaseUrls.length < 3 ? (
+                  <label
+                    className={cn(
+                      "border-border bg-muted/20 hover:bg-muted/40 flex aspect-video cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center transition",
+                      uploadingShowcase && "pointer-events-none opacity-60",
+                    )}
+                  >
+                    {uploadingShowcase ? (
+                      <Loader2 className="text-accent-brand size-6 animate-spin" aria-hidden />
+                    ) : (
+                      <ImagePlus className="text-accent-brand size-6" aria-hidden />
+                    )}
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold">
+                        {uploadingShowcase
+                          ? "Uploading Showcase..."
+                          : `Add Showcase Photo (${showcaseUrls.length}/3)`}
+                      </p>
+                      <p className="text-muted-foreground text-[11px]">
+                        Select up to {3 - showcaseUrls.length} image(s)
+                      </p>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      disabled={uploadingShowcase}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const fileList = e.target.files;
+                        void handleShowcaseUpload(fileList).then(() => {
+                          e.target.value = "";
+                        });
+                      }}
+                    />
+                  </label>
+                ) : null}
+              </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-            <Button type="button" variant="outline" onClick={() => handleSave("draft")}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isUploadingMedia}
+              onClick={() => handleSave("draft")}
+            >
               <Save className="size-4" aria-hidden />
               Save as Draft
             </Button>
             <Button
               type="submit"
+              disabled={isUploadingMedia}
               className="bg-accent-brand hover:bg-accent-brand/90 text-white"
             >
               <ShieldCheck className="size-4" aria-hidden />
-              Submit for Admin Verification
+              Upload Project
             </Button>
           </div>
         </section>

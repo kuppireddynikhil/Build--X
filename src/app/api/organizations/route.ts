@@ -54,16 +54,15 @@ export async function GET() {
     ),
   ];
   const supabaseUser = await supabase.auth.getUser();
-  const [profilesRes, departmentsRes] =
+  const [profilesRes, departmentsRes] = await Promise.all([
     supabaseUser.data.user && memberEmails.length > 0
-      ? await Promise.all([
-          supabase
-            .from("profiles")
-            .select("id, email, department_code, study_year")
-            .in("email", memberEmails),
-          supabase.from("departments").select("code, name"),
-        ])
-      : [{ data: [], error: null }, { data: [], error: null }];
+      ? supabase
+          .from("profiles")
+          .select("id, email, department_code, study_year")
+          .in("email", memberEmails)
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from("departments").select("code, name"),
+  ]);
 
   if (profilesRes.error || departmentsRes.error) {
     return NextResponse.json(
@@ -84,7 +83,25 @@ export async function GET() {
     (profilesRes.data ?? []).map((profile) => [profile.email.toLowerCase(), profile]),
   );
 
-  const organizations: Organization[] = orgRows.map((row) => {
+  const sortedOrgRows = [...orgRows].sort(
+    (
+      a: { id: string; slug: string; display_priority?: number | null; created_at?: string },
+      b: { id: string; slug: string; display_priority?: number | null; created_at?: string },
+    ) => {
+      const pA =
+        a.id === "org-gdg" || a.slug === "google-developer-groups-on-campus"
+          ? 0
+          : (a.display_priority ?? 100);
+      const pB =
+        b.id === "org-gdg" || b.slug === "google-developer-groups-on-campus"
+          ? 0
+          : (b.display_priority ?? 100);
+      if (pA !== pB) return pA - pB;
+      return (b.created_at ?? "").localeCompare(a.created_at ?? "");
+    },
+  );
+
+  const organizations: Organization[] = sortedOrgRows.map((row) => {
     const members: OrganizationTeamMember[] = Array.isArray(row.organization_members)
       ? [...row.organization_members]
           .sort(
@@ -97,9 +114,11 @@ export async function GET() {
               role: OrganizationTeamMember["role"];
               role_title: string;
               email: string;
+              branch_code?: string | null;
+              study_year?: number | null;
             }) => {
             const profile = profilesByEmail.get(m.email.trim().toLowerCase());
-            const departmentCode = profile?.department_code ?? null;
+            const departmentCode = profile?.department_code ?? m.branch_code ?? null;
             return {
               id: m.id,
               name: m.name,
@@ -109,7 +128,7 @@ export async function GET() {
               branchName: departmentCode
                 ? departmentNames.get(departmentCode) ?? departmentCode
                 : undefined,
-              studyYear: profile?.study_year ?? undefined,
+              studyYear: profile?.study_year ?? m.study_year ?? undefined,
             };
           })
       : [];

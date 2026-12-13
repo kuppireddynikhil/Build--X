@@ -39,6 +39,7 @@ import type {
   ProjectInviteItem,
   ProjectKind,
   ProjectAchievement,
+  ProjectStatus,
   StudentCertificate,
   StudentComment,
   StudentProfile,
@@ -50,7 +51,7 @@ import type {
   TagOption,
   TechOption,
 } from "./types";
-import { slugify } from "./utils";
+import { isProjectEditableStatus, slugify } from "./utils";
 
 const STORAGE_KEY = "buildx_student_frontend_state_v1";
 const activeSubmissionLocks = new Set<string>();
@@ -124,6 +125,11 @@ function loadFromStorage(): StudentStoreState {
           ),
           projects: (parsed.projects ?? initialState.projects).map((project) => ({
             ...project,
+            organizationId:
+              project.organizationId ??
+              initialState.projects.find((initialProject) => initialProject.id === project.id)
+                ?.organizationId ??
+              null,
             achievements:
               project.achievements ??
               initialState.projects.find((initialProject) => initialProject.id === project.id)
@@ -199,11 +205,13 @@ export type SaveProjectInput = {
   demoUrl?: string;
   videoUrl?: string;
   coverUrl?: string;
+  images?: { url: string; alt: string | null }[];
 };
 
 type StudentStoreActions = {
   saveProject: (input: SaveProjectInput, intent: "draft" | "submit", existingId?: string) => string;
   submitProject: (projectId: string) => void;
+  deleteProject: (projectId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleUpvote: (projectId: string) => void;
   toggleSaveProject: (projectId: string) => boolean;
   addComment: (projectId: string, body: string, parentId?: string | null) => void;
@@ -374,11 +382,15 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         const now = new Date().toISOString();
         const id = existingId || `proj-${crypto.randomUUID().slice(0, 8)}`;
         const categoryObj = CATEGORY_TAGS.find((c) => c.slug === input.categorySlug);
-        const status = intent === "submit" ? "submitted" : "draft";
+        const status: ProjectStatus = intent === "submit" ? "unverified" : "draft";
 
         commitState((prev) => {
           const existing = existingId ? prev.projects.find((p) => p.id === existingId) : undefined;
-          const cover = input.coverUrl || "/images/covers/ai.svg";
+          const cover = input.coverUrl?.trim() || existing?.coverUrl || "/images/covers/ai.svg";
+          const gallery =
+            input.images && input.images.length > 0
+              ? input.images
+              : [{ url: cover, alt: input.title }];
           const builtMembers =
             input.kind === "team" && input.teamMembers.length
               ? input.teamMembers.map((m, idx) => ({
@@ -427,7 +439,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             demoUrl: input.demoUrl?.trim() || null,
             videoUrl: input.videoUrl?.trim() || null,
             coverUrl: cover,
-            images: [{ url: cover, alt: input.title }],
+            images: gallery,
             links: existing?.links ?? [],
             tags: categoryObj ? [categoryObj] : [],
             techs: input.techs,
@@ -436,7 +448,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             upvoteCount: existing?.upvoteCount ?? 0,
             upvotedByMe: existing?.upvotedByMe ?? false,
             readinessScore: existing?.readinessScore ?? null,
-            verifiedBy: intent === "submit" ? "Pending Admin Review" : null,
+            verifiedBy: intent === "submit" ? "Unverified" : null,
             submittedAt: intent === "submit" ? now : existing?.submittedAt ?? null,
             publishedAt: existing?.publishedAt ?? null,
             featuredAt: existing?.featuredAt ?? null,
@@ -449,7 +461,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                 toStatus: status,
                 note:
                   intent === "submit"
-                    ? "Submitted for Admin Verification"
+                    ? "Uploaded as Unverified project"
                     : "Saved as draft",
                 createdAt: now,
               },
@@ -461,21 +473,31 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             ? prev.projects.map((p) => (p.id === id ? updatedProject : p))
             : [updatedProject, ...prev.projects];
 
-          const notifications =
-            intent === "submit"
-              ? [
-                  {
-                    id: `notif-${crypto.randomUUID().slice(0, 6)}`,
-                    type: "project.status_changed",
-                    title: `"${input.title}" submitted for review`,
-                    body: "Your project is queued for Build-X Admin Verification.",
-                    href: `/projects/${id}`,
-                    readAt: null,
-                    createdAt: now,
-                  },
-                  ...prev.notifications,
-                ]
-              : prev.notifications;
+          const notifications = [
+            {
+              id: `notif-${crypto.randomUUID().slice(0, 6)}`,
+              type:
+                intent === "submit"
+                  ? "project.status_changed"
+                  : existing
+                    ? "project.updated"
+                    : "project.uploaded",
+              title:
+                intent === "submit"
+                  ? `"${input.title}" uploaded as Unverified`
+                  : existing
+                    ? `Project updated: "${input.title}"`
+                    : `Project draft saved: "${input.title}"`,
+              body:
+                intent === "submit"
+                  ? "Your project is listed under Unverified until an admin marks it In Review or Verified."
+                  : "Notification recorded for you and Build-X Admin.",
+              href: `/projects/${id}`,
+              readAt: null,
+              createdAt: now,
+            },
+            ...prev.notifications,
+          ];
 
           return { ...prev, projects, notifications };
         });
@@ -486,30 +508,108 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
 
       submitProject(projectId) {
         const now = new Date().toISOString();
-        commitState((prev) => ({
-          ...prev,
-          projects: prev.projects.map((p) =>
-            p.id === projectId
-              ? {
-                  ...p,
-                  status: "submitted",
-                  submittedAt: now,
-                  updatedAt: now,
-                  verifiedBy: "Pending Admin Review",
-                  history: [
-                    ...p.history,
-                    {
-                      id: `hist-${crypto.randomUUID().slice(0, 6)}`,
-                      toStatus: "submitted",
-                      note: "Submitted for verification",
-                      createdAt: now,
-                    },
-                  ],
-                }
-              : p,
-          ),
-        }));
+        commitState((prev) => {
+          const target = prev.projects.find((p) => p.id === projectId);
+          return {
+            ...prev,
+            projects: prev.projects.map((p) =>
+              p.id === projectId
+                ? {
+                    ...p,
+                    status: "unverified" as const,
+                    submittedAt: now,
+                    updatedAt: now,
+                    verifiedBy: "Unverified",
+                    history: [
+                      ...p.history,
+                      {
+                        id: `hist-${crypto.randomUUID().slice(0, 6)}`,
+                        toStatus: "unverified" as const,
+                        note: "Uploaded as Unverified project",
+                        createdAt: now,
+                      },
+                    ],
+                  }
+                : p,
+            ),
+            notifications: target
+              ? [
+                  {
+                    id: `notif-${crypto.randomUUID().slice(0, 6)}`,
+                    type: "project.status_changed",
+                    title: `"${target.title}" uploaded as Unverified`,
+                    body: "Listed under Unverified until an admin starts review.",
+                    href: `/projects/${target.id}`,
+                    readAt: null,
+                    createdAt: now,
+                  },
+                  ...prev.notifications,
+                ]
+              : prev.notifications,
+          };
+        });
         syncSupabaseAction({ action: "submitProject", projectId });
+      },
+
+      async deleteProject(projectId) {
+        const currentState = loadFromStorage();
+        const target = currentState.projects.find((p) => p.id === projectId);
+        if (!target) {
+          return { ok: false, error: "Project not found." };
+        }
+        if (target.ownerId !== currentState.viewer.id) {
+          return { ok: false, error: "Only the project owner can delete this project." };
+        }
+        if (!isProjectEditableStatus(target.status)) {
+          return {
+            ok: false,
+            error: "Only Draft, Revision Required, and Unverified projects can be deleted.",
+          };
+        }
+
+        if (currentState.authMode === "supabase") {
+          try {
+            const res = await fetch("/api/portal/action", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "deleteProject", projectId }),
+            });
+            const data = (await res.json().catch(() => null)) as
+              | { ok?: boolean; error?: string }
+              | null;
+            if (!res.ok || !data?.ok) {
+              return { ok: false, error: data?.error ?? "Unable to delete project." };
+            }
+          } catch {
+            return { ok: false, error: "Network error while deleting project." };
+          }
+        }
+
+        const now = new Date().toISOString();
+        commitState((prev) => {
+          const restComments = { ...prev.commentsByProject };
+          delete restComments[projectId];
+          return {
+            ...prev,
+            projects: prev.projects.filter((p) => p.id !== projectId),
+            savedProjectIds: prev.savedProjectIds.filter((id) => id !== projectId),
+            commentsByProject: restComments,
+            notifications: [
+              {
+                id: `notif-del-${crypto.randomUUID().slice(0, 6)}`,
+                type: "project.deleted",
+                title: `Project deleted: "${target.title}"`,
+                body: "Your project and its uploaded media have been removed.",
+                href: "/projects",
+                readAt: null,
+                createdAt: now,
+              },
+              ...prev.notifications,
+            ],
+          };
+        });
+
+        return { ok: true };
       },
 
       toggleUpvote(projectId) {

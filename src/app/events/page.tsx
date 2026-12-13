@@ -15,9 +15,16 @@ import { toast } from "@/components/ui/sonner";
 import { useStudentStore } from "@/lib/student-store";
 import { formatDateTime } from "@/lib/utils";
 import { CalendarDays, MapPin, Ticket, Users, Video } from "lucide-react";
+import { useEffect, useState } from "react";
 
 export default function EventsPage() {
   const { state, actions } = useStudentStore();
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setNowMs(Date.now()), 0);
+    return () => window.clearTimeout(t);
+  }, []);
 
   return (
     <div className="grid gap-6">
@@ -29,6 +36,8 @@ export default function EventsPage() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {state.events.map((ev) => {
+          const isUpcoming =
+            !ev.startsAt || nowMs === null || new Date(ev.startsAt).getTime() >= nowMs;
           const isRegistered = ev.myRegistration?.status === "registered";
           return (
             <Card key={ev.id} className="flex flex-col justify-between">
@@ -82,10 +91,11 @@ export default function EventsPage() {
                       Cancel
                     </button>
                   </div>
-                ) : (
+                ) : isUpcoming ? (
                   <Button
                     type="button"
                     size="sm"
+                    className="bg-accent-brand hover:bg-accent-brand/90 text-white"
                     onClick={() => {
                       const code = actions.registerEvent(ev.id);
                       toast.success(`Registered! Ticket code: ${code}`);
@@ -93,7 +103,7 @@ export default function EventsPage() {
                   >
                     Register for Event
                   </Button>
-                )}
+                ) : null}
               </CardContent>
             </Card>
           );

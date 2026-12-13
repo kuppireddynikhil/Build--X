@@ -15,9 +15,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
+import { uploadImageFile } from "@/lib/storage/client-upload";
 import { useStudentStore } from "@/lib/student-store";
 import { initials } from "@/lib/utils";
-import { KeyRound, Lock, RotateCcw, Save, Upload, X } from "lucide-react";
+import { KeyRound, Loader2, Lock, RotateCcw, Save, Upload, X } from "lucide-react";
 import { useState } from "react";
 
 const selectClass =
@@ -33,6 +34,7 @@ export default function EditProfilePage() {
   const [departmentCode, setDepartmentCode] = useState(viewer.departmentCode);
   const [bio, setBio] = useState(viewer.bio);
   const [avatarUrl, setAvatarUrl] = useState(viewer.avatarUrl ?? "");
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const [githubUrl, setGithubUrl] = useState(viewer.githubUrl);
   const [linkedinUrl, setLinkedinUrl] = useState(viewer.linkedinUrl);
   const [portfolioUrl, setPortfolioUrl] = useState(viewer.portfolioUrl);
@@ -46,16 +48,24 @@ export default function EditProfilePage() {
 
   const remainingSkills = taxonomy.profileSkills.filter((s) => !selectedSkills.includes(s));
 
-  const handleAvatarUpload = (file: File | undefined) => {
+  const handleAvatarUpload = async (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setAvatarUrl(reader.result);
-        toast.success("Avatar preview loaded. Click Save Profile to apply.");
+    setAvatarUploading(true);
+    try {
+      const uploaded = await uploadImageFile(file, "avatar");
+      if (!uploaded.ok) {
+        toast.error(uploaded.error);
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+      setAvatarUrl(uploaded.url);
+      if (uploaded.warning) {
+        toast.warning(uploaded.warning);
+      } else {
+        toast.success("Profile photo uploaded to Cloudflare R2. Click Save Profile to apply.");
+      }
+    } finally {
+      setAvatarUploading(false);
+    }
   };
 
   return (
@@ -119,13 +129,22 @@ export default function EditProfilePage() {
               </Avatar>
               <div className="flex flex-wrap items-center gap-3">
                 <label className="border-border hover:bg-accent inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition">
-                  <Upload className="size-3.5" aria-hidden />
-                  Choose Profile Photo
+                  {avatarUploading ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Upload className="size-3.5" aria-hidden />
+                  )}
+                  {avatarUploading ? "Uploading Photo..." : "Choose Profile Photo"}
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
+                    disabled={avatarUploading}
                     className="sr-only"
-                    onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      void handleAvatarUpload(file);
+                    }}
                   />
                 </label>
                 {avatarUrl ? (

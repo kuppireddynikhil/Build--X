@@ -2,11 +2,13 @@ export type ProjectStatus =
   | "draft"
   | "submitted"
   | "under_review"
+  | "in_progress"
   | "revision_required"
   | "approved"
   | "published"
   | "featured"
-  | "rejected";
+  | "rejected"
+  | "unverified";
 
 export type ProjectKind = "solo" | "team";
 
@@ -111,6 +113,7 @@ export type StudentProject = {
   status: ProjectStatus;
   ownerId: string;
   departmentCode: string;
+  organizationId?: string | null;
   academicYearLabel: string;
   repoUrl: string | null;
   demoUrl: string | null;

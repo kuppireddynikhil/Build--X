@@ -61,6 +61,8 @@ export async function GET() {
     prefsRes,
     contactRes,
     ticketsRes,
+    reviewsRes,
+    historyRes,
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase.from("departments").select("id, code, name").order("code", { ascending: true }),
@@ -112,6 +114,14 @@ export async function GET() {
       .eq("student_id", user.id)
       .eq("support_channel", "help_support")
       .order("updated_at", { ascending: false }),
+    supabase
+      .from("project_reviews")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("project_status_history")
+      .select("*")
+      .order("created_at", { ascending: true }),
   ]);
 
   if (profileRes.error || !profileRes.data) {
@@ -156,6 +166,32 @@ export async function GET() {
   const upvotedProjectIds = new Set((upvotesRes.data ?? []).map((r) => r.project_id));
   const savedProjectIds = (savedRes.data ?? []).map((r) => r.project_id);
 
+  const latestReviewByProject = new Map<string, StudentProject["latestReview"]>();
+  for (const rev of reviewsRes.data ?? []) {
+    if (!latestReviewByProject.has(rev.project_id)) {
+      latestReviewByProject.set(rev.project_id, {
+        id: rev.id,
+        decision: rev.decision,
+        feedback: rev.feedback,
+        requiredChanges: Array.isArray(rev.required_changes) ? rev.required_changes : [],
+        totalScore: rev.total_score ?? null,
+        createdAt: rev.created_at,
+      });
+    }
+  }
+
+  const historyByProject = new Map<string, StudentProject["history"]>();
+  for (const h of historyRes.data ?? []) {
+    const list = historyByProject.get(h.project_id) ?? [];
+    list.push({
+      id: h.id,
+      toStatus: h.to_status,
+      note: h.note ?? null,
+      createdAt: h.created_at,
+    });
+    historyByProject.set(h.project_id, list);
+  }
+
   const projects: StudentProject[] = (projectsRes.data ?? []).map((row) => ({
     id: row.id,
     slug: row.slug,
@@ -168,12 +204,16 @@ export async function GET() {
     status: row.status,
     ownerId: row.owner_id,
     departmentCode: row.department_code,
+    organizationId: row.organization_id ?? null,
     academicYearLabel: row.academic_year_label ?? "2026–27",
     repoUrl: row.repo_url ?? null,
     demoUrl: row.demo_url ?? null,
     videoUrl: row.video_url ?? null,
     coverUrl: row.cover_url ?? "/images/covers/ai.svg",
-    images: [{ url: row.cover_url ?? "/images/covers/ai.svg", alt: row.title }],
+    images:
+      Array.isArray(row.images) && row.images.length > 0
+        ? row.images
+        : [{ url: row.cover_url ?? "/images/covers/ai.svg", alt: row.title }],
     links: [],
     tags: Array.isArray(row.tags) ? row.tags : [],
     techs: Array.isArray(row.techs) ? row.techs : [],
@@ -210,8 +250,8 @@ export async function GET() {
     featuredAt: row.featured_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    history: [],
-    latestReview: null,
+    history: historyByProject.get(row.id) ?? [],
+    latestReview: latestReviewByProject.get(row.id) ?? null,
   }));
 
   // Build threaded commentsByProject

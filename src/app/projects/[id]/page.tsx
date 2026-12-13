@@ -12,7 +12,15 @@ import { Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { useStudentStore } from "@/lib/student-store";
 import type { StudentComment } from "@/lib/types";
-import { cn, formatDate, formatStudentTag, initials, timeAgo } from "@/lib/utils";
+import {
+  cn,
+  formatDate,
+  formatStudentTag,
+  initials,
+  isProjectEditableStatus,
+  timeAgo,
+  toEmbedVideoUrl,
+} from "@/lib/utils";
 import {
   ArrowLeft,
   ArrowRight,
@@ -53,21 +61,14 @@ import { use, useMemo, useState } from "react";
 const TONE: Record<string, "default" | "success" | "warning" | "danger" | "info"> = {
   submitted: "info",
   under_review: "info",
+  in_progress: "info",
+  unverified: "warning",
   revision_required: "warning",
   approved: "success",
   published: "success",
   featured: "success",
   rejected: "danger",
 };
-
-function toEmbedVideoUrl(url: string | null | undefined) {
-  if (!url) return null;
-  const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/i);
-  if (ytMatch?.[1]) return `https://www.youtube.com/embed/${ytMatch[1]}`;
-  const loomMatch = url.match(/loom\.com\/share\/([\w-]+)/i);
-  if (loomMatch?.[1]) return `https://www.loom.com/embed/${loomMatch[1]}`;
-  return null;
-}
 
 function CommentNode({
   comment,
@@ -265,15 +266,21 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const isMember =
     project.ownerId === state.viewer.id ||
     project.members.some((m) => m.id === state.viewer.id);
-  const canEdit =
+  const canEdit = isMember && isProjectEditableStatus(project.status);
+  const canDelete = project.ownerId === state.viewer.id && isProjectEditableStatus(project.status);
+  const canSubmit =
     isMember && (project.status === "draft" || project.status === "revision_required");
-  const canSubmit = isMember && (project.status === "draft" || project.status === "revision_required");
 
-  const images = project.images.length
-    ? project.images
-    : project.coverUrl
-      ? [{ url: project.coverUrl, alt: project.title }]
-      : [];
+  const images = (() => {
+    const raw = project.images.length
+      ? project.images
+      : project.coverUrl
+        ? [{ url: project.coverUrl, alt: project.title }]
+        : [];
+    if (!project.coverUrl) return raw;
+    const rest = raw.filter((img) => img.url !== project.coverUrl);
+    return [{ url: project.coverUrl, alt: `${project.title} cover photo` }, ...rest];
+  })();
   const safeSlide = Math.min(selectedSlide, Math.max(0, images.length - 1));
   const currentImg = images[safeSlide];
 
@@ -295,9 +302,15 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     : statusLabel(project.status);
   const verifiedByText = isVerified
     ? project.verifiedBy || "Build-X Admin Review Panel"
-    : project.status === "under_review" || project.status === "submitted"
-      ? "Pending Admin Review"
-      : "Not yet submitted";
+    : project.status === "in_progress" ||
+        project.status === "under_review" ||
+        project.status === "submitted"
+      ? "In Admin Review"
+      : project.status === "revision_required"
+        ? "Revision Required by Admin"
+        : project.status === "unverified" || project.status === "rejected"
+          ? "Unverified — Awaiting Admin Review"
+          : "Draft";
 
   const isDirectVideo = !!project.videoUrl && /\.(mp4|webm)(\?|$)/i.test(project.videoUrl);
   const embedVideoUrl = toEmbedVideoUrl(project.videoUrl);
@@ -336,9 +349,35 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           {canEdit ? (
             <Button asChild size="sm" variant="outline" className="h-8 rounded-lg">
               <Link href={`/projects/${project.id}/edit`}>
-                <Edit3 className="size-3.5" aria-hidden /> Edit draft
+                <Edit3 className="size-3.5" aria-hidden /> Edit Project
               </Link>
             </Button>
+          ) : null}
+          {canDelete ? (
+            <ConfirmDialog
+              title={`Delete "${project.title}"?`}
+              description="This permanently deletes the project from Supabase and removes its uploaded cover and showcase images from Cloudflare R2. This action cannot be undone."
+              confirmLabel="Delete Project"
+              onConfirm={async () => {
+                const res = await actions.deleteProject(project.id);
+                if (res.ok) {
+                  toast.success(`"${project.title}" deleted permanently.`);
+                  router.push("/projects");
+                } else {
+                  toast.error(res.error ?? "Unable to delete project.");
+                }
+              }}
+              trigger={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive h-8 rounded-lg"
+                >
+                  <Trash2 className="size-3.5" aria-hidden /> Delete
+                </Button>
+              }
+            />
           ) : null}
           {canSubmit ? (
             <Button
@@ -346,10 +385,10 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
               size="sm"
               onClick={() => {
                 actions.submitProject(project.id);
-                toast.success(`"${project.title}" submitted for Admin Verification.`);
+                toast.success(`"${project.title}" uploaded to Unverified projects.`);
               }}
             >
-              Submit for Verification
+              Upload Project
             </Button>
           ) : null}
           <Link
@@ -381,100 +420,124 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
       {/* Hero Split */}
       <div className="grid items-start gap-6 lg:grid-cols-12">
-        {/* Left Gallery Showcase */}
+        {/* Left Gallery Showcase — Flipkart/Amazon-style thumbnail column beside main viewer */}
         <div className="bg-card border-border min-w-0 rounded-2xl border p-3 shadow-xs sm:p-4 lg:col-span-7">
-          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-slate-950">
-            {currentImg ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={currentImg.url}
-                  alt={currentImg.alt || project.title}
-                  className="size-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => setLightboxOpen(true)}
-                  className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-xs transition hover:bg-black/80"
-                >
-                  <Expand className="size-3.5" aria-hidden />
-                  <span className="hidden sm:inline">Full view</span>
-                </button>
-              </>
-            ) : (
-              <div className="from-hero-from via-hero-via to-hero-to flex size-full flex-col items-center justify-center bg-gradient-to-br p-6 text-center text-white">
-                <Sparkles className="mb-2 size-8 text-white/80" aria-hidden />
-                <p className="text-lg font-semibold">{project.title}</p>
-              </div>
-            )}
+          <div className="flex flex-col-reverse gap-3 md:flex-row">
+            {/* Vertical thumbnail strip beside the cover preview (horizontal on mobile) */}
+            <div className="flex shrink-0 flex-row items-center gap-2 overflow-x-auto pb-1 md:w-24 md:flex-col md:items-stretch md:overflow-x-visible md:pb-0">
+              {images.length > 0 ? (
+                <div className="bg-muted text-muted-foreground hidden rounded-lg px-2 py-1 text-center text-[11px] font-semibold tabular-nums md:block">
+                  {images.length} {images.length === 1 ? "Photo" : "Photos"}
+                </div>
+              ) : null}
 
-            <div className="pointer-events-none absolute top-3 left-3">
-              {isVerified ? (
-                <span className="bg-success inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white shadow-sm">
-                  <ShieldCheck className="size-3.5" aria-hidden />
-                  Admin Verified
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
-                  {statusLabel(project.status)}
-                </span>
-              )}
+              {images.map((img, i) => (
+                <button
+                  key={`${img.url}-${i}`}
+                  type="button"
+                  onClick={() => setSelectedSlide(i)}
+                  onMouseEnter={() => setSelectedSlide(i)}
+                  aria-label={`View image ${i + 1} of ${images.length}${i === 0 ? " (Cover photo)" : ""}`}
+                  aria-current={i === safeSlide ? "true" : undefined}
+                  className={cn(
+                    "relative h-14 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition md:h-16 md:w-full",
+                    i === safeSlide
+                      ? "border-accent-brand ring-accent-brand/25 ring-2"
+                      : "border-border opacity-75 hover:opacity-100",
+                  )}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={img.url} alt="" className="size-full object-cover" />
+                  {i === 0 ? (
+                    <span className="bg-background/90 text-foreground absolute bottom-1 left-1 rounded px-1 py-0.5 text-[9px] font-semibold shadow-2xs">
+                      Cover
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setActiveTab("video");
+                  document
+                    .getElementById("project-tabs")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="border-accent-brand/30 bg-accent-brand/10 text-accent-brand hover:bg-accent-brand/15 hover:text-accent-brand h-14 shrink-0 flex-col gap-1 rounded-xl px-3 text-[11px] font-semibold md:mt-auto md:h-auto md:w-full md:py-2.5"
+              >
+                <Video className="size-4" aria-hidden />
+                <span>Demo Video</span>
+              </Button>
             </div>
 
-            {images.length > 1 ? (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous image"
-                  onClick={() => setSelectedSlide((i) => (i - 1 + images.length) % images.length)}
-                  className="absolute top-1/2 left-3 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white shadow-sm backdrop-blur-xs transition hover:bg-black/80"
-                >
-                  <ChevronLeft className="size-4" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next image"
-                  onClick={() => setSelectedSlide((i) => (i + 1) % images.length)}
-                  className="absolute top-1/2 right-3 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white shadow-sm backdrop-blur-xs transition hover:bg-black/80"
-                >
-                  <ChevronRight className="size-4" aria-hidden />
-                </button>
-              </>
-            ) : null}
-          </div>
+            {/* Main Selected Showcase Frame */}
+            <div className="relative aspect-[16/9] min-w-0 flex-1 overflow-hidden rounded-xl bg-slate-950">
+              {currentImg ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={currentImg.url}
+                    alt={currentImg.alt || project.title}
+                    className="size-full object-cover"
+                  />
+                  {images.length > 0 ? (
+                    <span className="absolute bottom-3 left-3 rounded-lg bg-black/65 px-2.5 py-1 text-xs font-medium text-white tabular-nums backdrop-blur-xs">
+                      {safeSlide + 1} / {images.length}
+                      {safeSlide === 0 ? " · Cover" : ""}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    className="absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-xs transition hover:bg-black/80"
+                  >
+                    <Expand className="size-3.5" aria-hidden />
+                    <span className="hidden sm:inline">Full view</span>
+                  </button>
+                </>
+              ) : (
+                <div className="from-hero-from via-hero-via to-hero-to flex size-full flex-col items-center justify-center bg-gradient-to-br p-6 text-center text-white">
+                  <Sparkles className="mb-2 size-8 text-white/80" aria-hidden />
+                  <p className="text-lg font-semibold">{project.title}</p>
+                </div>
+              )}
 
-          <div className="mt-3 flex flex-wrap items-center gap-2.5">
-            {images.map((img, i) => (
-              <button
-                key={`${img.url}-${i}`}
-                type="button"
-                onClick={() => setSelectedSlide(i)}
-                className={cn(
-                  "relative h-14 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition sm:w-22",
-                  i === safeSlide
-                    ? "border-accent-brand ring-accent-brand/25 ring-2"
-                    : "border-border opacity-80 hover:opacity-100",
+              <div className="pointer-events-none absolute top-3 left-3">
+                {isVerified ? (
+                  <span className="bg-success inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white shadow-sm">
+                    <ShieldCheck className="size-3.5" aria-hidden />
+                    Admin Verified
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
+                    {statusLabel(project.status)}
+                  </span>
                 )}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={img.url} alt="" className="size-full object-cover" />
-              </button>
-            ))}
+              </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setActiveTab("video");
-                document
-                  .getElementById("project-tabs")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-              className="border-accent-brand/30 bg-accent-brand/10 text-accent-brand hover:bg-accent-brand/15 hover:text-accent-brand h-14 rounded-xl px-4 text-xs font-semibold"
-            >
-              <Video className="size-4" aria-hidden />
-              Watch Demo
-            </Button>
+              {images.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous image"
+                    onClick={() => setSelectedSlide((i) => (i - 1 + images.length) % images.length)}
+                    className="absolute top-1/2 left-3 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white shadow-sm backdrop-blur-xs transition hover:bg-black/80"
+                  >
+                    <ChevronLeft className="size-4" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next image"
+                    onClick={() => setSelectedSlide((i) => (i + 1) % images.length)}
+                    className="absolute top-1/2 right-3 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white shadow-sm backdrop-blur-xs transition hover:bg-black/80"
+                  >
+                    <ChevronRight className="size-4" aria-hidden />
+                  </button>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -954,6 +1017,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
               <iframe
                 src={embedVideoUrl}
                 title={`${project.title} demo video`}
+                allow="autoplay; fullscreen; picture-in-picture"
                 allowFullScreen
                 className="aspect-video w-full rounded-xl border-0 bg-black"
               />

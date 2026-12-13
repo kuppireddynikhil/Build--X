@@ -10,8 +10,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PortalProjectCard } from "@/components/portal-project-card";
 import { organizationService } from "@/lib/organizations/organizationService";
 import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
-import { CalendarDays, CheckCircle2, Clock3, MapPin, Shield, Users } from "lucide-react";
+import {
+  formatDate,
+  getOrganizationGmailComposeUrl,
+  getOrganizationSupportEmail,
+  sortOrganizationEventsByPriority,
+} from "@/lib/utils";
+import { CalendarDays, MapPin, Shield, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -114,14 +119,7 @@ export default function OrganizationProfilePage() {
     );
   }
 
-  const upcomingEvents = events.filter((event) => event.status === "upcoming");
-  const ongoingEvents = events.filter((event) => event.status === "ongoing");
-  const completedEvents = events.filter((event) => event.status === "completed");
-  const eventGroups = [
-    { title: "Upcoming", items: upcomingEvents, icon: CalendarDays },
-    { title: "Ongoing", items: ongoingEvents, icon: Clock3 },
-    { title: "Completed", items: completedEvents, icon: CheckCircle2 },
-  ];
+  const prioritizedEvents = sortOrganizationEventsByPriority(events);
   const memberProfileIds = new Set(
     (organization.teamMembers ?? [])
       .map((member) => member.profileId)
@@ -129,8 +127,8 @@ export default function OrganizationProfilePage() {
   );
   const organizationProjects = state.projects.filter(
     (project) =>
-      memberProfileIds.has(project.ownerId) &&
-      ["approved", "published", "featured"].includes(project.status),
+      ["approved", "published", "featured"].includes(project.status) &&
+      (project.organizationId === organization.id || memberProfileIds.has(project.ownerId)),
   );
 
   const roster = organization.teamMembers?.length
@@ -200,10 +198,12 @@ export default function OrganizationProfilePage() {
                 {organization.description}
               </p>
               <a
-                href={`mailto:support@buildxsvce.me?subject=${encodeURIComponent(`Question about ${organization.name}`)}`}
+                href={getOrganizationGmailComposeUrl(organization)}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-fit text-sm font-medium text-blue-600 underline-offset-4 hover:underline dark:text-blue-400"
               >
-                Contact Build-X Support
+                Contact Support ({getOrganizationSupportEmail(organization)})
               </a>
               <div>
                 <h3 className="mb-2 text-sm font-semibold">Objectives</h3>
@@ -293,60 +293,79 @@ export default function OrganizationProfilePage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="events">
-          <div className="grid items-start gap-4 md:grid-cols-3">
-            {eventGroups.map(({ title, items, icon: Icon }) => (
-              <section key={title} className="grid content-start gap-3">
-                <h2 className="flex items-center gap-2 font-semibold">
-                  <Icon className="size-4" aria-hidden /> {title} Events ({items.length})
-                </h2>
-                {items.length === 0 ? (
-                  <div className="text-muted-foreground rounded-xl border border-dashed p-5 text-center text-sm">
-                    No {title.toLowerCase()} events.
-                  </div>
-                ) : (
-                  <div className="grid gap-3">
-                    {items.map((event) => (
-                      <Card key={event.id} className="overflow-hidden py-0">
-                        {event.image ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={event.image} alt="" className="h-36 w-full object-cover" />
-                        ) : null}
-                        <CardHeader className="pt-5">
-                          <CardTitle className="text-base">{event.title}</CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid gap-3 pb-5">
-                          <p className="text-muted-foreground text-sm">{event.description}</p>
-                          <div className="text-muted-foreground grid gap-1.5 text-xs">
-                            <span className="flex items-center gap-1.5">
-                              <CalendarDays className="size-3.5" aria-hidden />
-                              {formatDate(event.date)} · {event.time}
-                            </span>
-                            <span className="flex items-center gap-1.5">
-                              <MapPin className="size-3.5" aria-hidden />
-                              {event.venue}
-                            </span>
-                          </div>
-                          <Badge
-                            variant={
-                              event.status === "upcoming"
-                                ? "success"
-                                : event.status === "ongoing"
-                                  ? "info"
-                                  : "secondary"
-                            }
-                            className="capitalize"
-                          >
-                            {event.status}
-                          </Badge>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                )}
-              </section>
-            ))}
+        <TabsContent value="events" className="grid gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">All Organization Events ({prioritizedEvents.length})</h2>
+              <p className="text-muted-foreground text-sm">
+                Ordered by priority and schedule: Upcoming first, Ongoing second, and Completed third.
+              </p>
+            </div>
           </div>
+
+          {prioritizedEvents.length === 0 ? (
+            <EmptyState
+              title="No organization events yet"
+              description="Upcoming, ongoing, and completed events hosted by this organization appear here."
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {prioritizedEvents.map((event) => {
+                const priorityLabel =
+                  event.status === "upcoming"
+                    ? "Priority 1 · Upcoming"
+                    : event.status === "ongoing"
+                      ? "Priority 2 · Ongoing"
+                      : "Priority 3 · Completed";
+                return (
+                  <Card key={event.id} className="overflow-hidden py-0">
+                    {event.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={event.image} alt="" className="h-36 w-full object-cover" />
+                    ) : null}
+                    <CardHeader className="pt-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Badge
+                          variant={
+                            event.status === "upcoming"
+                              ? "success"
+                              : event.status === "ongoing"
+                                ? "info"
+                                : "secondary"
+                          }
+                        >
+                          {priorityLabel}
+                        </Badge>
+                      </div>
+                      <CardTitle className="mt-1 text-base">{event.title}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 pb-5">
+                      <p className="text-muted-foreground text-sm">{event.description}</p>
+                      <div className="text-muted-foreground grid gap-1.5 text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <CalendarDays className="size-3.5" aria-hidden />
+                          {formatDate(event.date)} · {event.time}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <MapPin className="size-3.5" aria-hidden />
+                          {event.venue}
+                        </span>
+                      </div>
+                      {event.status === "upcoming" ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="bg-accent-brand hover:bg-accent-brand/90 mt-1 w-fit text-white"
+                        >
+                          Register Now
+                        </Button>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="projects" className="grid gap-6">

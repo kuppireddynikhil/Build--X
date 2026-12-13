@@ -5,6 +5,7 @@ import { CommandMenu } from "@/components/blocks/command-menu";
 import { NotificationBell } from "@/components/blocks/notification-bell";
 import { PageSkeleton } from "@/components/blocks/states";
 import { ThemeToggle } from "@/components/blocks/theme";
+import { AiAssistantWidget } from "@/components/support/ai-assistant-widget";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { portalNav } from "@/lib/nav";
 import { useStudentStore } from "@/lib/student-store";
@@ -23,7 +23,6 @@ import { initials } from "@/lib/utils";
 import { ArrowRight, FilePlus2, LogOut, Search, Sparkles, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
 
 const AUTH_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
 
@@ -31,7 +30,6 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { state, actions } = useStudentStore();
-  const [searchQuery, setSearchQuery] = useState("");
   const user = state.viewer;
 
   if (AUTH_ROUTES.has(pathname)) {
@@ -152,35 +150,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       }
       nav={portalNav}
       topbar={
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-          <form
-            role="search"
-            aria-label="Search projects"
-            className="relative hidden max-w-xs min-w-0 flex-1 lg:block"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const q = searchQuery.trim();
-              router.push(q ? `/explore?q=${encodeURIComponent(q)}` : "/explore");
-            }}
-          >
-            <Search
-              className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
-              aria-hidden
-            />
-            <Input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search projects…"
-              aria-label="Search projects"
-              className="h-8 pl-8 text-sm"
-            />
-          </form>
-
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-3">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-2.5">
             <CommandMenu
               groups={groups}
-              className="w-8 justify-center px-0 sm:w-36 sm:justify-start sm:px-2.5"
+              className="w-40 sm:w-72 md:w-80 lg:w-96"
             />
             <Button asChild size="sm" className="hidden shrink-0 md:inline-flex">
               <Link href="/projects/new">
@@ -244,6 +218,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       }
     >
       {children}
+      <AiAssistantWidget />
     </AppShell>
   );
 }

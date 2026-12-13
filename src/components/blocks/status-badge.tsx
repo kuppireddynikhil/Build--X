@@ -15,6 +15,7 @@ const STATUS_VARIANTS: Record<string, BadgeVariant> = {
   published: "success",
   featured: "default",
   rejected: "danger",
+  unverified: "warning",
   archived: "muted",
   // email_status
   queued: "muted",

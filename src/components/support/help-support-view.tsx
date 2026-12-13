@@ -6,7 +6,6 @@ import {
   FolderGit2,
   Headset,
   LifeBuoy,
-  MessageSquare,
   Paperclip,
   Plus,
   ShieldAlert,
@@ -16,7 +15,6 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PageHeader } from "@/components/blocks/page-header";
 import { EmptyState } from "@/components/blocks/states";
 import { RaiseTicketDialog } from "@/components/support/raise-ticket-dialog";
-import { TicketConversationDrawer } from "@/components/support/ticket-conversation-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,7 +29,7 @@ import {
   getTicketPriorityLabel,
   getTicketTypeLabel,
 } from "@/lib/support-validation";
-import type { SupportTicket, SupportTicketPriority } from "@/lib/types";
+import type { SupportTicketPriority } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
 
 type TicketFilter = "all" | "open" | "in_progress" | "resolved";
@@ -78,7 +76,6 @@ export function HelpSupportView() {
   const [now, setNow] = useState<Date>(() => DEMO_REFERENCE_TIME);
   const [filter, setFilter] = useState<TicketFilter>("all");
   const [raiseOpen, setRaiseOpen] = useState(false);
-  const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
 
   useEffect(() => {
     const refreshClock = () => setNow(new Date());
@@ -132,11 +129,6 @@ export function HelpSupportView() {
       return derived === "resolved" || derived === "closed";
     });
   }, [myTickets, filter]);
-
-  const activeTicket = useMemo<SupportTicket | null>(
-    () => myTickets.find((t) => t.id === activeTicketId) ?? null,
-    [myTickets, activeTicketId],
-  );
 
   const filterCounts = useMemo(() => {
     let open = 0;
@@ -193,8 +185,8 @@ export function HelpSupportView() {
                   <div className="flex items-center gap-1.5 font-semibold">
                     <Clock className="text-warning size-3.5 shrink-0" aria-hidden />
                     <span>
-                      You can raise another ticket in {cooldown.remainingText}. You can continue
-                      communicating through your existing support requests.
+                      You can raise another ticket in {cooldown.remainingText}. Need quick guidance
+                      now? Open the Build-X AI Assistant at the bottom-right corner.
                     </span>
                   </div>
                   {cooldown.nextEligibleAt ? (
@@ -240,7 +232,7 @@ export function HelpSupportView() {
               My Support Requests
             </h2>
             <p className="text-muted-foreground text-sm">
-              Track your support tickets and communicate with the Build-X support team.
+              Track the status and updates of your submitted support tickets.
             </p>
           </div>
 
@@ -383,7 +375,7 @@ export function HelpSupportView() {
                     </div>
 
                     {/* Latest visible admin response */}
-                    <div className="bg-muted/40 flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="bg-muted/40 rounded-xl border p-3.5">
                       {latestAdminReply ? (
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -394,7 +386,7 @@ export function HelpSupportView() {
                               · {formatDateTime(latestAdminReply.createdAt)}
                             </span>
                           </div>
-                          <p className="text-foreground/90 line-clamp-2 text-sm">
+                          <p className="text-foreground/90 text-sm">
                             {latestAdminReply.body}
                           </p>
                         </div>
@@ -404,17 +396,6 @@ export function HelpSupportView() {
                           Build-X support team.
                         </p>
                       )}
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setActiveTicketId(ticket.id)}
-                        className="text-accent-brand border-accent-brand/30 hover:bg-accent-brand/10 shrink-0 self-start sm:self-center"
-                      >
-                        <MessageSquare className="size-3.5" aria-hidden />
-                        {latestAdminReply ? "Contact" : "View Conversation"}
-                      </Button>
                     </div>
                   </CardContent>
                 </Card>
@@ -430,22 +411,12 @@ export function HelpSupportView() {
         cooldownBlocked={!cooldown.isEligible}
         cooldownMessage={
           !cooldown.isEligible
-            ? `You can raise another ticket in ${cooldown.remainingText}. You can continue communicating through your existing support requests.`
+            ? `You can raise another ticket in ${cooldown.remainingText}. Use the Build-X AI Assistant at the bottom-right corner if you need immediate guidance.`
             : undefined
         }
-        onCreated={(created) => {
+        onCreated={() => {
           setNow(new Date());
           setFilter("all");
-          setActiveTicketId(created.ticketId);
-        }}
-      />
-
-      <TicketConversationDrawer
-        key={activeTicket?.id ?? "closed"}
-        ticket={activeTicket}
-        open={Boolean(activeTicket)}
-        onOpenChange={(next) => {
-          if (!next) setActiveTicketId(null);
         }}
       />
     </div>

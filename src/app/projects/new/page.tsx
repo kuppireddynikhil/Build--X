@@ -1,13 +1,24 @@
 "use client";
 
+import { StatusBadge } from "@/components/blocks/status-badge";
 import { GuidanceForm } from "@/components/guidance-form";
 import { ProjectEditorForm } from "@/components/project-editor-form";
-import { cn } from "@/lib/utils";
-import { CloudUpload, HelpCircle, Sparkles } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { useStudentStore } from "@/lib/student-store";
+import { cn, formatDateTime } from "@/lib/utils";
+import { CloudUpload, ExternalLink, HelpCircle, Phone, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 export default function NewProjectPage() {
   const [mode, setMode] = useState<"project" | "guidance">("project");
+  const { state } = useStudentStore();
 
   return (
     <div className="grid min-w-0 gap-6">
@@ -72,8 +83,71 @@ export default function NewProjectPage() {
       {mode === "project" ? (
         <ProjectEditorForm />
       ) : (
-        <div className="max-w-4xl">
-          <GuidanceForm redirectOnSuccess="/guidance" />
+        <div className="grid gap-8">
+          <GuidanceForm />
+
+          <section className="grid gap-4">
+            <h2 className="text-base font-bold">
+              Your Guidance Requests ({state.guidanceRequests.length})
+            </h2>
+            {state.guidanceRequests.length === 0 ? (
+              <Card>
+                <CardContent className="text-muted-foreground py-8 text-center text-sm">
+                  No guidance requests submitted yet. Use the workflow above to ask a mentor or
+                  club lead.
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {state.guidanceRequests.map((req) => (
+                  <Card key={req.id}>
+                    <CardHeader className="pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="outline" className="font-mono">
+                            #{req.number}
+                          </Badge>
+                          <Badge variant="secondary">{req.departmentCode}</Badge>
+                          <StatusBadge status={req.status} />
+                        </div>
+                        <span className="text-muted-foreground text-xs">
+                          {formatDateTime(req.createdAt)}
+                        </span>
+                      </div>
+                      <CardTitle className="mt-1 text-base">{req.subject}</CardTitle>
+                      <CardDescription>
+                        {req.projectTitle ? `Project: ${req.projectTitle}` : "General Guidance"}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 text-sm">
+                      <p className="text-muted-foreground whitespace-pre-line">{req.abstract}</p>
+
+                      {req.repoUrl || req.contactPhone ? (
+                        <div className="flex flex-wrap items-center gap-4 text-xs">
+                          {req.repoUrl ? (
+                            <a
+                              href={req.repoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-accent-brand inline-flex w-fit items-center gap-1 font-medium hover:underline"
+                            >
+                              Repository reference <ExternalLink className="size-3" aria-hidden />
+                            </a>
+                          ) : null}
+                          {req.contactPhone ? (
+                            <span className="text-muted-foreground inline-flex items-center gap-1">
+                              <Phone className="size-3" aria-hidden />
+                              {req.contactPhone}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
     </div>
