@@ -24,6 +24,7 @@ export function useShortcuts(map: Record<string, Handler>) {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const onKey = (e: KeyboardEvent) => {
+      if (typeof e.key !== "string" || e.key.length === 0) return;
       const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && ref.current[`mod+${key}`]) {
         e.preventDefault();
