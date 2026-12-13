@@ -22,12 +22,12 @@
   },
   "devDependencies": {
     "@buildx/config": "workspace:*",
-    "@types/node": "22.20.7",
+    "@types/node": "26.6.11",
     "@types/qrcode": "1.5.6",
     "@types/react": "19.3.3",
-    "eslint": "9.39.5",
+    "eslint": "10.16.0",
     "react": "19.3.1",
-    "typescript": "5.9.3",
-    "vitest": "3.2.7"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }
