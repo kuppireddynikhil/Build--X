@@ -157,17 +157,29 @@ export function PortalProjectCard({ project }: { project: StudentProject }) {
         ) : null}
 
         <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3 text-xs">
-          <div className="flex min-w-0 items-center gap-2">
-            <Avatar className="size-6">
-              {lead?.avatarUrl ? <AvatarImage src={lead.avatarUrl} alt="" /> : null}
-              <AvatarFallback className="text-[10px]">
-                {initials(lead?.name ?? "BX")}
-              </AvatarFallback>
-            </Avatar>
-            <span className="text-muted-foreground truncate">
-              {lead?.name ?? "BuildX maker"}
-            </span>
-          </div>
+          {lead?.id ? (
+            <Link
+              href={`/profile/${lead.id}`}
+              className="group/author relative z-10 flex min-w-0 items-center gap-2"
+            >
+              <Avatar className="size-6">
+                {lead.avatarUrl ? <AvatarImage src={lead.avatarUrl} alt={lead.name} /> : null}
+                <AvatarFallback className="text-[10px]">
+                  {initials(lead.name)}
+                </AvatarFallback>
+              </Avatar>
+              <span className="text-muted-foreground group-hover/author:text-accent-brand truncate group-hover/author:underline">
+                {lead.name}
+              </span>
+            </Link>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2">
+              <Avatar className="size-6">
+                <AvatarFallback className="text-[10px]">BX</AvatarFallback>
+              </Avatar>
+              <span className="text-muted-foreground truncate">BuildX maker</span>
+            </div>
+          )}
           <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1 font-medium tabular-nums">
             <ArrowUp className="size-3.5" aria-hidden />
             <span className="sr-only">Upvotes:</span>

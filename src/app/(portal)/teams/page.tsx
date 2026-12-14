@@ -18,6 +18,7 @@ import { toast } from "@/components/ui/sonner";
 import { useStudentStore } from "@/lib/student-store";
 import { formatDate, formatStudentTag } from "@/lib/utils";
 import { Check, Mail, Plus, Users, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 const selectClass =
@@ -137,12 +138,13 @@ export default function TeamsPage() {
 
                       <div className="mt-3 flex flex-wrap gap-2">
                         {team.members.map((m) => (
-                          <span
+                          <Link
                             key={m.id}
-                            className="bg-muted text-foreground rounded-lg px-2.5 py-1 text-xs font-medium"
+                            href={m.id === state.viewer.id ? "/profile" : `/profile/${m.id}`}
+                            className="bg-muted text-foreground hover:text-accent-brand rounded-lg px-2.5 py-1 text-xs font-medium hover:underline"
                           >
                             {formatStudentTag(m.name, m.rollNumber)} · {m.roleLabel}
-                          </span>
+                          </Link>
                         ))}
                       </div>
                     </div>

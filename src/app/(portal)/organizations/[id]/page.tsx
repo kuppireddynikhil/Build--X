@@ -2,7 +2,7 @@
 
 import { PageHeader } from "@/components/blocks/page-header";
 import { EmptyState, ErrorState } from "@/components/blocks/states";
-import { Skeleton } from "@/components/ui/misc";
+import { Avatar, AvatarFallback, AvatarImage, Skeleton } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,7 @@ import {
   formatDate,
   getOrganizationGmailComposeUrl,
   getOrganizationSupportEmail,
+  initials,
   sortOrganizationEventsByPriority,
 } from "@/lib/utils";
 import { CalendarDays, MapPin, Shield, Users } from "lucide-react";
@@ -22,20 +23,44 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useStudentStore } from "@/lib/student-store";
 
-function MemberCard({ member }: { member: OrganizationTeamMember }) {
+function MemberCard({
+  member,
+  viewerId,
+}: {
+  member: OrganizationTeamMember;
+  viewerId?: string;
+}) {
   const branch = member.branchName ?? "Branch not provided";
   const year = member.studyYear ? `Year ${member.studyYear}` : "Year not provided";
+  const targetId = member.profileId ?? `org-member-${member.id}`;
+  const profileHref = member.profileId && member.profileId === viewerId ? "/profile" : `/profile/${targetId}`;
 
   return (
-    <div className="bg-card shadow-card grid gap-2 rounded-xl border p-4">
-      <div className="space-y-1">
-        <p className="text-sm font-semibold leading-snug">{member.name}</p>
-        <p className="text-muted-foreground text-xs">{member.roleTitle}</p>
+    <Link
+      href={profileHref}
+      className="group bg-card shadow-card hover:border-primary/40 flex items-start gap-3.5 rounded-xl border p-4 transition"
+    >
+      <Avatar className="border-border/80 bg-muted size-12 shrink-0 border shadow-xs">
+        {member.avatarUrl ? <AvatarImage src={member.avatarUrl} alt={member.name} /> : null}
+        <AvatarFallback className="bg-primary/10 text-primary text-sm font-bold">
+          {initials(member.name)}
+        </AvatarFallback>
+      </Avatar>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex min-h-9 items-center">
+          <p className="group-hover:text-accent-brand truncate text-base font-bold leading-tight group-hover:underline sm:text-lg">
+            {member.name}
+          </p>
+        </div>
+        <p className="text-muted-foreground mt-0.5 truncate text-xs font-medium">
+          {member.roleTitle}
+        </p>
+        <p className="text-muted-foreground mt-0.5 truncate text-xs" title={`${branch} · ${year}`}>
+          {branch} · {year}
+        </p>
       </div>
-      <p className="text-muted-foreground truncate text-xs" title={`${branch} · ${year}`}>
-        {branch} · {year}
-      </p>
-    </div>
+    </Link>
   );
 }
 
@@ -244,7 +269,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {leads.map((member) => (
-                      <MemberCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} viewerId={state.viewer.id} />
                     ))}
                   </div>
                 </section>
@@ -257,7 +282,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {domainLeads.map((member) => (
-                      <MemberCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} viewerId={state.viewer.id} />
                     ))}
                   </div>
                 </section>
@@ -271,7 +296,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {techSupport.map((member) => (
-                      <MemberCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} viewerId={state.viewer.id} />
                     ))}
                   </div>
                 </section>
@@ -284,7 +309,7 @@ export default function OrganizationProfilePage() {
                   </h3>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {members.map((member) => (
-                      <MemberCard key={member.id} member={member} />
+                      <MemberCard key={member.id} member={member} viewerId={state.viewer.id} />
                     ))}
                   </div>
                 </section>

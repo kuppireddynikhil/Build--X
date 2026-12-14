@@ -162,6 +162,10 @@ export async function GET() {
     name: d.name,
   }));
   const deptNameByCode = new Map(departments.map((d) => [d.code, d.name]));
+  const avatarByUserId = new Map<string, string | null>([[p.id, p.avatar_url ?? null]]);
+  for (const peer of peersRes.data ?? []) {
+    avatarByUserId.set(peer.id, peer.avatar_url ?? null);
+  }
 
   const upvotedProjectIds = new Set((upvotesRes.data ?? []).map((r) => r.project_id));
   const savedProjectIds = (savedRes.data ?? []).map((r) => r.project_id);
@@ -233,7 +237,7 @@ export async function GET() {
             name: m.name,
             rollNumber: m.roll_number ?? null,
             handle: m.handle ?? null,
-            avatarUrl: null,
+            avatarUrl: m.user_id ? (avatarByUserId.get(m.user_id) ?? null) : null,
             departmentCode: m.department_code ?? null,
             role: m.role === "lead" ? "lead" : "member",
             roleLabel: m.role_label ?? "Member",
@@ -273,12 +277,12 @@ export async function GET() {
       parentId: row.parent_id ?? null,
       body: row.body,
       createdAt: row.created_at,
-      author: {
+        author: {
         id: row.author_id,
         name: row.author_name,
         rollNumber: row.author_roll_number ?? null,
         handle: row.author_handle ?? null,
-        avatarUrl: null,
+        avatarUrl: avatarByUserId.get(row.author_id) ?? null,
         departmentCode: row.author_department_code ?? null,
       },
       likeCount: likeInfo.count,

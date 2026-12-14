@@ -387,6 +387,8 @@ export type OrganizationTeamMember = {
   email?: string;
   linkedinUrl?: string;
   profileId?: string;
+  profileHandle?: string;
+  avatarUrl?: string | null;
   branchName?: string;
   studyYear?: number;
 };

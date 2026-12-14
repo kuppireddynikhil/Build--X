@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
 
 export async function GET() {
@@ -74,15 +74,26 @@ export async function GET() {
     ),
   ];
   const supabaseUser = await supabase.auth.getUser();
-  const [profilesRes, departmentsRes] = await Promise.all([
+  const profileLookupClient = createAdminSupabaseClient() ?? supabase;
+  const fetchOrgMemberProfiles = async (
+    client: NonNullable<ReturnType<typeof createAdminSupabaseClient>> | typeof supabase,
+  ) =>
+    client
+      .from("profiles")
+      .select("id, email, username, department_code, study_year, avatar_url")
+      .in("email", memberEmails);
+
+  const [profilesResInit, departmentsRes] = await Promise.all([
     supabaseUser.data.user && memberEmails.length > 0
-      ? supabase
-          .from("profiles")
-          .select("id, email, department_code, study_year")
-          .in("email", memberEmails)
+      ? fetchOrgMemberProfiles(profileLookupClient)
       : Promise.resolve({ data: [], error: null }),
     supabase.from("departments").select("code, name"),
   ]);
+
+  let profilesRes = profilesResInit;
+  if (profilesRes.error && profileLookupClient !== supabase && memberEmails.length > 0) {
+    profilesRes = await fetchOrgMemberProfiles(supabase);
+  }
 
   if (profilesRes.error || departmentsRes.error) {
     return NextResponse.json(
@@ -145,6 +156,8 @@ export async function GET() {
               role: m.role,
               roleTitle: m.role_title,
               profileId: profile?.id,
+              profileHandle: profile?.username ?? undefined,
+              avatarUrl: profile?.avatar_url ?? null,
               branchName: departmentCode
                 ? departmentNames.get(departmentCode) ?? departmentCode
                 : undefined,

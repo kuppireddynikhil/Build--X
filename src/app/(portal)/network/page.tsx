@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useStudentStore } from "@/lib/student-store";
 import { formatStudentTag, initials } from "@/lib/utils";
 import { Search, UserCheck, UserPlus, Users } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 export default function NetworkPage() {
@@ -42,18 +43,23 @@ export default function NetworkPage() {
           <Card key={peer.id}>
             <CardContent className="grid gap-3 pt-5">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-3">
+                <Link
+                  href={`/profile/${peer.id}`}
+                  className="group flex min-w-0 items-center gap-3"
+                >
                   <Avatar className="size-11 shrink-0">
-                    {peer.avatarUrl ? <AvatarImage src={peer.avatarUrl} alt="" /> : null}
+                    {peer.avatarUrl ? <AvatarImage src={peer.avatarUrl} alt={peer.fullName} /> : null}
                     <AvatarFallback>{initials(peer.fullName)}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <p className="truncate font-semibold">{peer.fullName}</p>
+                    <p className="group-hover:text-accent-brand truncate font-semibold group-hover:underline">
+                      {peer.fullName}
+                    </p>
                     <p className="text-muted-foreground truncate text-xs">
                       {formatStudentTag(peer.fullName, peer.rollNumber)}
                     </p>
                   </div>
-                </div>
+                </Link>
                 <Button
                   type="button"
                   size="sm"
@@ -79,7 +85,6 @@ export default function NetworkPage() {
 
               <div className="flex flex-wrap gap-1.5">
                 <Badge variant="secondary">{peer.departmentCode}</Badge>
-                {peer.openToCollab ? <Badge variant="success">Open to collab</Badge> : null}
                 {peer.followsYou ? <Badge variant="outline">Follows you</Badge> : null}
               </div>
 

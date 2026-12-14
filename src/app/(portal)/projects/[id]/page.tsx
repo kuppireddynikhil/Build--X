@@ -90,17 +90,24 @@ function CommentNode({
   const authorTag = formatStudentTag(comment.author.name, comment.author.rollNumber);
   const isCreator = creatorIds.includes(comment.author.id);
   const isMine = comment.author.id === viewerId;
+  const authorHref = isMine ? "/profile" : `/profile/${comment.author.id}`;
 
   return (
     <div className={cn("grid gap-3", isReply && "border-border/70 border-l-2 pl-4")}>
       <div className="flex items-start gap-3">
-        <Avatar className="size-9 shrink-0">
-          {comment.author.avatarUrl ? <AvatarImage src={comment.author.avatarUrl} alt="" /> : null}
-          <AvatarFallback className="text-xs">{initials(comment.author.name)}</AvatarFallback>
-        </Avatar>
+        <Link href={authorHref} className="shrink-0">
+          <Avatar className="size-9 shrink-0">
+            {comment.author.avatarUrl ? (
+              <AvatarImage src={comment.author.avatarUrl} alt={comment.author.name} />
+            ) : null}
+            <AvatarFallback className="text-xs">{initials(comment.author.name)}</AvatarFallback>
+          </Avatar>
+        </Link>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-foreground font-semibold">{authorTag}</span>
+            <Link href={authorHref} className="text-foreground hover:text-accent-brand font-semibold hover:underline">
+              {authorTag}
+            </Link>
             {isCreator ? (
               <span className="bg-accent-brand/10 text-accent-brand rounded-md px-2 py-0.5 text-[11px] font-semibold">
                 Project Creator
@@ -864,13 +871,28 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                           key={member.id}
                           className="border-border/80 bg-background grid gap-3 rounded-xl border p-3"
                         >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold">{member.name}</p>
-                            <p className="text-muted-foreground truncate text-xs">
-                              {member.roleLabel}
-                              {member.departmentCode ? ` · ${member.departmentCode}` : ""}
-                            </p>
-                          </div>
+                          <Link
+                            href={isViewer ? "/profile" : `/profile/${member.id}`}
+                            className="group flex min-w-0 items-center gap-2.5"
+                          >
+                            <Avatar className="size-8 shrink-0">
+                              {member.avatarUrl ? (
+                                <AvatarImage src={member.avatarUrl} alt={member.name} />
+                              ) : null}
+                              <AvatarFallback className="text-[11px]">
+                                {initials(member.name)}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="min-w-0">
+                              <p className="group-hover:text-accent-brand truncate text-sm font-semibold group-hover:underline">
+                                {member.name}
+                              </p>
+                              <p className="text-muted-foreground truncate text-xs">
+                                {member.roleLabel}
+                                {member.departmentCode ? ` · ${member.departmentCode}` : ""}
+                              </p>
+                            </div>
+                          </Link>
                           <div className="flex flex-wrap gap-2">
                             {email ? (
                               <a
@@ -1046,19 +1068,24 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                     key={m.id}
                     className="border-border/80 bg-background flex items-center justify-between gap-3 rounded-xl border p-4"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    <Link
+                      href={m.id === state.viewer.id ? "/profile" : `/profile/${m.id}`}
+                      className="group flex min-w-0 items-center gap-3"
+                    >
                       <Avatar className="size-10 shrink-0">
-                        {m.avatarUrl ? <AvatarImage src={m.avatarUrl} alt="" /> : null}
+                        {m.avatarUrl ? <AvatarImage src={m.avatarUrl} alt={m.name} /> : null}
                         <AvatarFallback className="text-xs">{initials(m.name)}</AvatarFallback>
                       </Avatar>
                       <div className="min-w-0">
-                        <p className="text-foreground truncate text-sm font-semibold">{m.name}</p>
+                        <p className="text-foreground group-hover:text-accent-brand truncate text-sm font-semibold group-hover:underline">
+                          {m.name}
+                        </p>
                         <p className="text-muted-foreground truncate text-xs">
                           {formatStudentTag(m.name, m.rollNumber)} · {m.roleLabel}
                           {m.departmentCode ? ` · ${m.departmentCode}` : ""}
                         </p>
                       </div>
-                    </div>
+                    </Link>
                     {m.id === state.viewer.id ? (
                       <Badge variant="outline" className="shrink-0 text-[10px]">
                         You
