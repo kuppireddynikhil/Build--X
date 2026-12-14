@@ -1,8 +1,8 @@
 "use client";
 
 import { StatusBadge } from "@/components/blocks/status-badge";
-import { GuidanceForm } from "@/components/guidance-form";
-import { ProjectEditorForm } from "@/components/project-editor-form";
+import { GuidanceForm } from "@/components/projects/guidance-form";
+import { ProjectEditorForm } from "@/components/projects/project-editor-form";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,

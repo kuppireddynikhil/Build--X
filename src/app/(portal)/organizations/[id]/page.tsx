@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PortalProjectCard } from "@/components/portal-project-card";
+import { PortalProjectCard } from "@/components/projects/portal-project-card";
 import { organizationService } from "@/lib/organizations/organizationService";
 import type { Organization, OrganizationEvent, OrganizationTeamMember } from "@/lib/types";
 import {

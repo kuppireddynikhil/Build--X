@@ -3,8 +3,8 @@
 import { PageHeader } from "@/components/blocks/page-header";
 import { EmptyState } from "@/components/blocks/states";
 import { Button } from "@/components/ui/button";
-import { ExploreFilters, type ExploreFilterState } from "@/components/explore-filters";
-import { PortalProjectCard } from "@/components/portal-project-card";
+import { ExploreFilters, type ExploreFilterState } from "@/components/projects/explore-filters";
+import { PortalProjectCard } from "@/components/projects/portal-project-card";
 import { useStudentStore } from "@/lib/student-store";
 import { slugify } from "@/lib/utils";
 import { FilePlus2, SearchX } from "lucide-react";

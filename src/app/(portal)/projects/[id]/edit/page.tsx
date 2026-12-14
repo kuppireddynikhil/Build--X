@@ -2,7 +2,7 @@
 
 import { PageHeader } from "@/components/blocks/page-header";
 import { EmptyState } from "@/components/blocks/states";
-import { ProjectEditorForm } from "@/components/project-editor-form";
+import { ProjectEditorForm } from "@/components/projects/project-editor-form";
 import { Button } from "@/components/ui/button";
 import { useStudentStore } from "@/lib/student-store";
 import { isProjectEditableStatus } from "@/lib/utils";

@@ -11,8 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ExploreFilters, type ExploreFilterState } from "@/components/explore-filters";
-import { PortalProjectCard } from "@/components/portal-project-card";
+import { ExploreFilters, type ExploreFilterState } from "@/components/projects/explore-filters";
+import { PortalProjectCard } from "@/components/projects/portal-project-card";
 import { useStudentStore } from "@/lib/student-store";
 import { formatDate, formatDateTime, slugify } from "@/lib/utils";
 import {
