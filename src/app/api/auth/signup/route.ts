@@ -8,6 +8,15 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 
+function resolveAppOrigin(request: Request): string {
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  if (forwardedHost) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+  return new URL(request.url).origin;
+}
+
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
@@ -101,14 +110,20 @@ export async function POST(request: Request) {
     );
   }
 
-  // Check uniqueness of username, roll_number, email without exposing private info
-  const { data: conflict } = await admin
-    .from("profiles")
-    .select("id")
-    .or(`username.ilike.${username},roll_number.ilike.${rollNumber},email.ilike.${email}`)
-    .limit(1);
+  // Check uniqueness of username, roll_number, email using parameterized filters
+  const checkConflicts = async (client: typeof admin | typeof supabase) =>
+    Promise.all([
+      client.from("profiles").select("id").ilike("username", username).limit(1),
+      client.from("profiles").select("id").ilike("roll_number", rollNumber).limit(1),
+      client.from("profiles").select("id").ilike("email", email).limit(1),
+    ]);
 
-  if (conflict && conflict.length > 0) {
+  let [uRes, rRes, eRes] = await checkConflicts(admin);
+  if ((uRes.error || rRes.error || eRes.error) && supabase) {
+    [uRes, rRes, eRes] = await checkConflicts(supabase);
+  }
+
+  if (uRes.data?.length || rRes.data?.length || eRes.data?.length) {
     return NextResponse.json(
       {
         status: "error",
@@ -118,17 +133,22 @@ export async function POST(request: Request) {
     );
   }
 
-  // Create Supabase Auth user (verified email ownership handled via Supabase Auth settings)
+  const origin = resolveAppOrigin(request);
+  const parsedYear = Number(studyYear);
+  const graduationYear = new Date().getFullYear() + Math.max(0, 4 - parsedYear);
+
+  // Create Supabase Auth user with email verification redirect to /api/auth/callback
   const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
     email,
     password,
     options: {
+      emailRedirectTo: `${origin}/api/auth/callback`,
       data: {
         full_name: fullName,
         username,
         roll_number: rollNumber,
         department_code: departmentCode,
-        study_year: Number(studyYear),
+        study_year: parsedYear,
       },
     },
   });
@@ -143,23 +163,54 @@ export async function POST(request: Request) {
     );
   }
 
-  // Insert student profile with hardcoded 'student' role (never trust client role)
-  const { error: profileError } = await admin.from("profiles").insert({
+  // When email confirmation is enabled, Supabase returns an empty identities array for existing emails
+  if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+    return NextResponse.json(
+      {
+        status: "error",
+        message: "An account with this college email is already registered. Please log in or use Forgot Password.",
+      },
+      { status: 409 },
+    );
+  }
+
+  // Upsert student profile so it succeeds both with and without an auth.users trigger
+  const profilePayload = {
     id: signUpData.user.id,
     full_name: fullName,
     username,
     roll_number: rollNumber,
     email,
     department_code: departmentCode,
-    study_year: Number(studyYear),
-    role: "student",
-  });
+    study_year: parsedYear,
+    graduation_year: graduationYear,
+    visibility: "campus" as const,
+    open_to_collab: true,
+    role: "student" as const,
+  };
+
+  let { error: profileError } = await admin
+    .from("profiles")
+    .upsert(profilePayload, { onConflict: "id" });
+
+  // Fallback to authenticated user client if a session was created and admin failed
+  if (profileError && signUpData.session) {
+    ({ error: profileError } = await supabase
+      .from("profiles")
+      .upsert(profilePayload, { onConflict: "id" }));
+  }
 
   if (profileError) {
-    await admin.auth.admin.deleteUser(signUpData.user.id);
+    await admin.auth.admin.deleteUser(signUpData.user.id).catch(() => null);
+    const isDuplicate = profileError.code === "23505";
     return NextResponse.json(
-      { status: "error", message: "Could not initialize student profile. Please try again." },
-      { status: 500 },
+      {
+        status: "error",
+        message: isDuplicate
+          ? "An account with this username, roll number, or email already exists."
+          : `Could not initialize student profile: ${profileError.message}`,
+      },
+      { status: isDuplicate ? 409 : 500 },
     );
   }
 
@@ -173,7 +224,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     status: "verification_required",
-    message:
-      "Account created! Please verify your @svce.edu.in email address from your inbox before logging in.",
+    message: `We sent a verification link to ${email}. Please check your SVCE email inbox and click the link to verify your account before logging in.`,
   });
 }

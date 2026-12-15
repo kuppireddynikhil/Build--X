@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Circle, Eye, EyeOff, Loader2, UserPlus } from "lucide-react";
+import { CheckCircle2, Circle, Eye, EyeOff, Loader2, MailCheck, RefreshCw, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -48,6 +48,8 @@ export default function SignUpPage() {
   const [fieldErrors, setFieldErrors] = useState<SignUpFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
 
@@ -121,6 +123,7 @@ export default function SignUpPage() {
       }
 
       if (result.status === "verification_required") {
+        setVerificationEmail(email.trim().toLowerCase());
         setPendingMessage(result.message);
         toast.success("Account created! Verify your @svce.edu.in email to continue.");
         return;
@@ -165,6 +168,95 @@ export default function SignUpPage() {
       setGoogleSubmitting(false);
     }
   };
+
+  const handleResendVerification = async () => {
+    if (!verificationEmail || resendingVerification) return;
+    setResendingVerification(true);
+    setFormError(null);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: verificationEmail }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { status?: string; message?: string }
+        | null;
+      if (!res.ok || data?.status === "error") {
+        toast.error(data?.message ?? "Unable to resend verification email.");
+        return;
+      }
+      setPendingMessage(
+        data?.message ?? `Verification email re-sent to ${verificationEmail}.`,
+      );
+      toast.success("Verification email sent!");
+    } catch {
+      toast.error("Network error while resending verification email.");
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  if (verificationEmail) {
+    return (
+      <AuthCardShell
+        title="Verify Your Email"
+        subtitle="Confirm your official SVCE email to activate your Build-X account."
+        maxWidthClass="max-w-lg"
+      >
+        <div className="bg-muted/30 grid justify-items-center gap-3 rounded-xl border p-6 text-center">
+          <div className="bg-accent-brand/10 text-accent-brand flex size-14 items-center justify-center rounded-full">
+            <MailCheck className="size-7" aria-hidden />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-semibold">Check your SVCE inbox</h2>
+            <p className="text-muted-foreground text-sm leading-relaxed">
+              We sent a verification link to{" "}
+              <span className="text-foreground font-semibold">{verificationEmail}</span>. Click the
+              link in that email to verify your account and sign in to Build-X.
+            </p>
+          </div>
+          {pendingMessage ? (
+            <p className="text-muted-foreground text-xs">{pendingMessage}</p>
+          ) : null}
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={resendingVerification}
+            onClick={() => void handleResendVerification()}
+            className="w-full"
+          >
+            {resendingVerification ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <RefreshCw className="size-4" aria-hidden />
+            )}
+            Resend Verification
+          </Button>
+          <Button asChild className="bg-accent-brand hover:bg-accent-brand/90 w-full text-white">
+            <Link href="/login">Go to Login</Link>
+          </Button>
+        </div>
+
+        <p className="text-muted-foreground text-center text-xs">
+          Entered the wrong email?{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setVerificationEmail(null);
+              setPendingMessage(null);
+            }}
+            className="text-accent-brand font-semibold hover:underline"
+          >
+            Edit registration details
+          </button>
+        </p>
+      </AuthCardShell>
+    );
+  }
 
   return (
     <AuthCardShell
