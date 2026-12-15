@@ -55,6 +55,7 @@ export type StudentStoreState = {
   authMode: "unconfigured" | "supabase";
   authLoading: boolean;
   signedOut: boolean;
+  explicitlyLoggedOut: boolean;
   viewer: StudentProfile;
   departments: DepartmentOption[];
   projects: StudentProject[];
@@ -77,6 +78,7 @@ function createInitialState(): StudentStoreState {
     authMode: "unconfigured",
     authLoading: true,
     signedOut: false,
+    explicitlyLoggedOut: false,
     viewer: EMPTY_VIEWER,
     departments: [],
     projects: [],
@@ -245,21 +247,23 @@ async function fetchPortalMeAndCommit() {
     };
 
     if (!data.configured) {
-      commitState(() => ({
+      commitState((prev) => ({
         ...createInitialState(),
         authMode: "unconfigured",
         authLoading: false,
         signedOut: true,
+        explicitlyLoggedOut: prev.explicitlyLoggedOut,
       }));
       return;
     }
 
     if (!data.authenticated || !data.viewer) {
-      commitState(() => ({
+      commitState((prev) => ({
         ...createInitialState(),
         authMode: "supabase",
         authLoading: false,
         signedOut: true,
+        explicitlyLoggedOut: prev.explicitlyLoggedOut,
       }));
       return;
     }
@@ -269,6 +273,7 @@ async function fetchPortalMeAndCommit() {
       authMode: "supabase",
       authLoading: false,
       signedOut: false,
+      explicitlyLoggedOut: false,
       viewer: data.viewer!,
       departments: data.departments ?? [],
       projects: data.projects ?? [],
@@ -959,6 +964,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           authMode: currentState.authMode,
           authLoading: false,
           signedOut: true,
+          explicitlyLoggedOut: true,
         }));
       },
     }),

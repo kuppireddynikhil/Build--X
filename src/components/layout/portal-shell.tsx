@@ -23,6 +23,7 @@ import { initials } from "@/lib/utils";
 import { ArrowRight, FilePlus2, LogOut, Search, Sparkles, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 
 const AUTH_ROUTES = new Set(["/login", "/signup", "/forgot-password"]);
 
@@ -32,11 +33,21 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const { state, actions } = useStudentStore();
   const user = state.viewer;
 
-  if (AUTH_ROUTES.has(pathname)) {
+  const isAuthRoute = AUTH_ROUTES.has(pathname);
+  const shouldRedirectToLogin =
+    !isAuthRoute && !state.authLoading && state.signedOut && !state.explicitlyLoggedOut;
+
+  useEffect(() => {
+    if (shouldRedirectToLogin) {
+      router.replace("/login");
+    }
+  }, [shouldRedirectToLogin, router]);
+
+  if (isAuthRoute) {
     return <>{children}</>;
   }
 
-  if (state.authLoading) {
+  if (state.authLoading || shouldRedirectToLogin) {
     return (
       <div className="bg-background min-h-svh w-full p-6 md:p-10">
         <PageSkeleton rows={6} />
@@ -44,7 +55,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (state.signedOut) {
+  if (state.signedOut && state.explicitlyLoggedOut) {
     return (
       <div className="bg-background flex min-h-svh flex-col items-center justify-center p-6">
         <div className="bg-card border-border max-w-md space-y-5 rounded-2xl border p-8 text-center shadow-sm">
@@ -190,9 +201,6 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   onClick={async () => {
                     await actions.signOut();
                     toast.success("Signed out.");
-                    if (state.authMode === "supabase") {
-                      router.push("/login");
-                    }
                   }}
                 >
                   <LogOut className="size-4" aria-hidden /> Log out
