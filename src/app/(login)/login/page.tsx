@@ -1,9 +1,9 @@
 "use client";
 
-import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
+import { Eye, EyeOff, Loader2, LogIn, MailCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   AuthCardShell,
   GoogleIcon,
@@ -22,6 +22,17 @@ import {
 } from "@/lib/auth-config";
 import { useStudentStore } from "@/lib/student-store";
 
+const CALLBACK_ERROR_MAP: Record<string, string> = {
+  unauthorized_domain: "Only official @svce.edu.in college Google accounts are permitted.",
+  verification_failed:
+    "Email verification link expired or invalid. Try signing in to request a new link.",
+  oauth_failed: "Google sign-in failed. Please try again.",
+  oauth_missing_code: "Authentication callback is missing a verification code.",
+  supabase_not_configured: "Supabase environment variables are not configured.",
+};
+
+const emptySubscribe = () => () => {};
+
 export default function LoginPage() {
   const router = useRouter();
   const { actions } = useStudentStore();
@@ -30,15 +41,34 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [dismissCallbackError, setDismissCallbackError] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [unverifiedMessage, setUnverifiedMessage] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+
+  const searchQuery = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.search,
+    () => "",
+  );
+  const callbackErrorCode = searchQuery ? new URLSearchParams(searchQuery).get("error") : null;
+  const callbackErrorMessage =
+    !dismissCallbackError && callbackErrorCode
+      ? (CALLBACK_ERROR_MAP[callbackErrorCode] ?? "Authentication failed. Please try again.")
+      : null;
+  const displayError = formError ?? callbackErrorMessage;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || googleSubmitting) return;
 
+    setDismissCallbackError(true);
     setFormError(null);
+    setUnverifiedEmail(null);
+    setUnverifiedMessage(null);
     setPendingMessage(null);
 
     const trimmedUsername = username.trim();
@@ -62,6 +92,12 @@ export default function LoginPage() {
         return;
       }
 
+      if (result.status === "verification_required") {
+        setUnverifiedMessage(result.message);
+        setUnverifiedEmail(result.email ?? (trimmedUsername.includes("@") ? trimmedUsername.toLowerCase() : null));
+        return;
+      }
+
       if (result.status === "pending_backend") {
         setPendingMessage(result.message);
         toast.info("Supabase authentication is not yet configured in .env.local.");
@@ -72,6 +108,26 @@ export default function LoginPage() {
       setFormError(result.message || "Invalid username or password.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!unverifiedEmail || resendingVerification) return;
+    setResendingVerification(true);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: unverifiedEmail }),
+      });
+      const data = (await res.json()) as { status?: string; message?: string };
+      if (!res.ok || data.status === "error") {
+        toast.error(data.message || "Unable to resend verification email.");
+        return;
+      }
+      toast.success(data.message || `Verification email re-sent to ${unverifiedEmail}.`);
+    } finally {
+      setResendingVerification(false);
     }
   };
 
@@ -105,12 +161,44 @@ export default function LoginPage() {
 
   return (
     <AuthCardShell title="Welcome to BuildX" subtitle="Login to your account.">
-      {formError ? (
+      {displayError ? (
         <div
           role="alert"
           className="border-danger/40 bg-danger/10 text-danger rounded-lg border px-3.5 py-2.5 text-xs font-medium"
         >
-          {formError}
+          {displayError}
+        </div>
+      ) : null}
+
+      {unverifiedMessage ? (
+        <div
+          role="alert"
+          className="border-accent-brand/40 bg-accent-brand/10 text-foreground grid gap-2 rounded-lg border px-3.5 py-3 text-xs"
+        >
+          <div className="flex items-start gap-2">
+            <MailCheck className="text-accent-brand mt-0.5 size-4 shrink-0" aria-hidden />
+            <p className="font-medium leading-relaxed">{unverifiedMessage}</p>
+          </div>
+          {unverifiedEmail ? (
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={resendingVerification}
+                onClick={handleResendVerification}
+                className="h-7 text-xs"
+              >
+                {resendingVerification ? (
+                  <>
+                    <Loader2 className="size-3 animate-spin" aria-hidden /> Sending...
+                  </>
+                ) : (
+                  `Resend verification email to ${unverifiedEmail}`
+                )}
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

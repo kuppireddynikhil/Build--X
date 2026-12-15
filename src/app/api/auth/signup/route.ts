@@ -119,6 +119,23 @@ export async function POST(request: Request) {
     ]);
 
   let [uRes, rRes, eRes] = await checkConflicts(admin);
+  if (
+    uRes.error?.code === "42501" ||
+    rRes.error?.code === "42501" ||
+    eRes.error?.code === "42501" ||
+    uRes.error?.message?.toLowerCase().includes("permission denied") ||
+    rRes.error?.message?.toLowerCase().includes("permission denied") ||
+    eRes.error?.message?.toLowerCase().includes("permission denied")
+  ) {
+    return NextResponse.json(
+      {
+        status: "error",
+        message:
+          "Database permission denied on profiles. Run supabase/migrations/20261215000001_grant_service_role_and_profile_signup.sql in your Supabase SQL Editor and try again.",
+      },
+      { status: 500 },
+    );
+  }
   if ((uRes.error || rRes.error || eRes.error) && supabase) {
     [uRes, rRes, eRes] = await checkConflicts(supabase);
   }
@@ -203,12 +220,17 @@ export async function POST(request: Request) {
   if (profileError) {
     await admin.auth.admin.deleteUser(signUpData.user.id).catch(() => null);
     const isDuplicate = profileError.code === "23505";
+    const isPermissionDenied =
+      profileError.code === "42501" ||
+      profileError.message.toLowerCase().includes("permission denied");
     return NextResponse.json(
       {
         status: "error",
         message: isDuplicate
           ? "An account with this username, roll number, or email already exists."
-          : `Could not initialize student profile: ${profileError.message}`,
+          : isPermissionDenied
+            ? "Database permission denied on profiles. Run the SQL grant migration (20261215000001_grant_service_role_and_profile_signup.sql) in your Supabase SQL Editor and try again."
+            : `Could not initialize student profile: ${profileError.message}`,
       },
       { status: isDuplicate ? 409 : 500 },
     );
