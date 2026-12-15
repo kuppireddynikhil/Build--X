@@ -16,10 +16,20 @@ import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { useStudentStore } from "@/lib/student-store";
-import { formatDate, formatStudentTag } from "@/lib/utils";
-import { Check, Mail, Plus, Users, X } from "lucide-react";
+import { formatDate, formatStudentTag, isValidEmailLookupPrefix } from "@/lib/utils";
+import { Check, Loader2, Lock, Mail, Plus, Search, Users, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+type ProfileLookupMatch = {
+  id: string;
+  fullName: string;
+  rollNumber: string;
+  username: string;
+  email: string;
+  departmentCode: string | null;
+  avatarUrl: string | null;
+};
 
 const selectClass =
   "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
@@ -34,7 +44,88 @@ export default function TeamsPage() {
   const [invTeamId, setInvTeamId] = useState(state.teams[0]?.id ?? "");
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
-  const [invRole, setInvRole] = useState("Frontend Developer");
+  const [invRole, setInvRole] = useState("Collaborator");
+  const [selectedInvitee, setSelectedInvitee] = useState<ProfileLookupMatch | null>(null);
+  const [lookupResults, setLookupResults] = useState<ProfileLookupMatch[]>([]);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupAttempted, setLookupAttempted] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+
+  const effectiveTeamId = invTeamId || state.teams[0]?.id || "";
+  const activeTeam = state.teams.find((t) => t.id === effectiveTeamId) ?? null;
+
+  const cleanInvEmail = invEmail.trim().toLowerCase();
+  const canQueryInviteEmail =
+    !selectedInvitee && isValidEmailLookupPrefix(cleanInvEmail);
+
+  useEffect(() => {
+    if (!canQueryInviteEmail) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setLookupLoading(true);
+      setLookupError(null);
+      try {
+        const res = await fetch(
+          `/api/profiles/lookup?email=${encodeURIComponent(cleanInvEmail)}`,
+          {
+            signal: controller.signal,
+            cache: "no-store",
+          },
+        );
+        const data = (await res.json().catch(() => null)) as
+          | { ok?: boolean; error?: string; members?: ProfileLookupMatch[] }
+          | null;
+
+        if (!controller.signal.aborted) {
+          if (!res.ok || !data?.ok) {
+            setLookupResults([]);
+            setLookupError(data?.error ?? `Lookup failed (HTTP ${res.status}).`);
+          } else {
+            const members = Array.isArray(data.members) ? data.members : [];
+            setLookupResults(members);
+            setLookupError(null);
+
+            // Auto-select when the full exact registered email is entered
+            if (
+              members.length === 1 &&
+              members[0].email.toLowerCase() === cleanInvEmail
+            ) {
+              setSelectedInvitee(members[0]);
+              setInvEmail(members[0].email);
+              setInvName(members[0].fullName);
+              setLookupResults([]);
+            }
+          }
+          setLookupAttempted(true);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setLookupResults([]);
+          setLookupError("Network error while searching student email.");
+          setLookupAttempted(true);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLookupLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [canQueryInviteEmail, cleanInvEmail]);
+
+  const handleSelectInvitee = (match: ProfileLookupMatch) => {
+    setSelectedInvitee(match);
+    setInvEmail(match.email);
+    setInvName(match.fullName);
+    setLookupResults([]);
+    setLookupAttempted(false);
+    setLookupError(null);
+  };
 
   const incomingInvites = state.invites.filter(
     (i) =>
@@ -277,53 +368,170 @@ export default function TeamsPage() {
                 className="grid gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!invEmail.trim() || !invTeamId) {
-                    toast.error("Select a team and enter an email.");
+                  if (!effectiveTeamId) {
+                    toast.error("Create or select a team first.");
+                    return;
+                  }
+                  if (!selectedInvitee) {
+                    toast.error("Search by email and select a registered student.");
+                    return;
+                  }
+                  if (activeTeam?.members.some((m) => m.id === selectedInvitee.id)) {
+                    toast.info(`${selectedInvitee.fullName} is already a member of ${activeTeam.name}.`);
                     return;
                   }
                   actions.sendTeamInvite({
-                    teamId: invTeamId,
-                    email: invEmail.trim(),
-                    inviteeName: invName.trim(),
-                    roleLabel: invRole.trim(),
+                    teamId: effectiveTeamId,
+                    email: selectedInvitee.email,
+                    inviteeName: selectedInvitee.fullName,
+                    roleLabel: invRole.trim() || "Collaborator",
                   });
-                  toast.success(`Invitation sent to ${invEmail.trim()}.`);
+                  toast.success(
+                    `Invitation sent to ${selectedInvitee.fullName} (${selectedInvitee.email}).`,
+                  );
+                  setSelectedInvitee(null);
                   setInvName("");
                   setInvEmail("");
+                  setLookupResults([]);
+                  setLookupAttempted(false);
+                  setLookupError(null);
                 }}
               >
-                <FormField label="Team" htmlFor="inv-team">
+                <FormField label="Team Name" htmlFor="inv-team" required>
                   <select
                     id="inv-team"
                     className={selectClass}
-                    value={invTeamId}
+                    value={effectiveTeamId}
                     onChange={(e) => setInvTeamId(e.target.value)}
+                    required
                   >
-                    {state.teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
+                    {state.teams.length === 0 ? (
+                      <option value="">No active teams available</option>
+                    ) : (
+                      state.teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </FormField>
-                <FormField label="Student Name" htmlFor="inv-name">
-                  <Input
-                    id="inv-name"
-                    value={invName}
-                    onChange={(e) => setInvName(e.target.value)}
-                    placeholder="e.g. P. Harsha"
-                  />
+
+                <FormField label="Inviting Member Email" htmlFor="inv-email" required>
+                  <div className="relative">
+                    <div className="relative">
+                      <Search
+                        className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                        aria-hidden
+                      />
+                      <Input
+                        id="inv-email"
+                        type="search"
+                        inputMode="email"
+                        value={invEmail}
+                        onChange={(e) => {
+                          setInvEmail(e.target.value);
+                          setSelectedInvitee(null);
+                          setInvName("");
+                          setLookupAttempted(false);
+                          setLookupError(null);
+                        }}
+                        placeholder="e.g. 2024csm, 2024csm.r1, or full @svce.edu.in email"
+                        className="pr-9 pl-9"
+                        autoComplete="off"
+                        required
+                      />
+                      {lookupLoading ? (
+                        <Loader2
+                          className="text-muted-foreground absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin"
+                          aria-hidden
+                        />
+                      ) : null}
+                    </div>
+
+                    {!selectedInvitee && cleanInvEmail.length > 0 && !canQueryInviteEmail ? (
+                      <p className="text-muted-foreground mt-1.5 text-xs">
+                        Specify the branch after the year (e.g.{" "}
+                        <span className="font-mono">2024csm</span>) or include{" "}
+                        <span className="font-mono">@</span> to find registered students.
+                      </p>
+                    ) : null}
+
+                    {canQueryInviteEmail &&
+                    (lookupResults.length > 0 || lookupAttempted || lookupError) ? (
+                      <div
+                        role="listbox"
+                        aria-label="Matching students by email"
+                        className="bg-popover border-border mt-1.5 max-h-60 overflow-y-auto rounded-xl border shadow-md"
+                      >
+                        {lookupError ? (
+                          <p className="text-destructive px-3 py-2 text-xs font-medium">
+                            {lookupError}
+                          </p>
+                        ) : lookupResults.length === 0 ? (
+                          <p className="text-muted-foreground px-3 py-2 text-xs">
+                            No registered Build-X student found matching &ldquo;{cleanInvEmail}&rdquo;.
+                          </p>
+                        ) : (
+                          <>
+                            <div className="bg-muted/60 text-muted-foreground sticky top-0 z-10 border-b px-3 py-1.5 text-[11px] font-medium backdrop-blur-xs">
+                              {lookupResults.length} matching student
+                              {lookupResults.length === 1 ? "" : "s"} — select to fill name
+                            </div>
+                            {lookupResults.map((match) => {
+                              const inTeam = Boolean(
+                                activeTeam?.members.some((m) => m.id === match.id),
+                              );
+                              return (
+                                <button
+                                  key={match.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={false}
+                                  disabled={inTeam}
+                                  onClick={() => handleSelectInvitee(match)}
+                                  className="hover:bg-accent disabled:bg-muted/40 flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold">{match.fullName}</p>
+                                    <p className="text-muted-foreground truncate text-xs">
+                                      {match.email}
+                                      {match.rollNumber ? ` · ${match.rollNumber}` : ""}
+                                    </p>
+                                  </div>
+                                  <span className="text-accent-brand shrink-0 text-xs font-semibold">
+                                    {inTeam ? "In team" : "Select"}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
                 </FormField>
-                <FormField label="Campus Email" htmlFor="inv-email" required>
-                  <Input
-                    id="inv-email"
-                    type="email"
-                    value={invEmail}
-                    onChange={(e) => setInvEmail(e.target.value)}
-                    placeholder="student@svce.ac.in"
-                    required
-                  />
+
+                <FormField
+                  label="Student Name"
+                  htmlFor="inv-name"
+                  hint="Automatically filled from the student's Build-X profile."
+                >
+                  <div className="relative">
+                    <Input
+                      id="inv-name"
+                      value={invName}
+                      readOnly
+                      placeholder="Select a student email above"
+                      className="bg-muted/40 pr-9"
+                    />
+                    <Lock
+                      className="text-muted-foreground pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2"
+                      aria-hidden
+                    />
+                  </div>
                 </FormField>
+
                 <FormField label="Role" htmlFor="inv-role">
                   <Input
                     id="inv-role"
@@ -332,7 +540,12 @@ export default function TeamsPage() {
                     placeholder="Frontend / ML / Hardware"
                   />
                 </FormField>
-                <Button type="submit" variant="outline" size="sm">
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={!effectiveTeamId || !selectedInvitee}
+                >
                   <Mail className="size-4" aria-hidden /> Send Invite
                 </Button>
               </form>

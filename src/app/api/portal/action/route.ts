@@ -694,19 +694,29 @@ export async function POST(request: Request) {
     }
 
     case "sendTeamInvite": {
-      const [{ data: team }, { data: proj }] = await Promise.all([
+      const targetEmail = payload.email.trim().toLowerCase();
+      const escapedEmail = targetEmail.replace(/[\\%_]/g, "\\$&");
+      const lookupClient = createAdminSupabaseClient() ?? supabase;
+
+      const [{ data: team }, { data: proj }, { data: targetProfile }] = await Promise.all([
         supabase.from("teams").select("name").eq("id", payload.teamId).maybeSingle(),
         payload.projectId
           ? supabase.from("projects").select("title").eq("id", payload.projectId).maybeSingle()
           : Promise.resolve({ data: null }),
+        lookupClient
+          .from("profiles")
+          .select("id, full_name, email")
+          .ilike("email", escapedEmail)
+          .maybeSingle(),
       ]);
+
       const { error } = await supabase.from("team_invites").insert({
         team_id: payload.teamId,
         team_name: team?.name ?? "Student Team",
         project_id: payload.projectId ?? null,
         project_title: proj?.title ?? null,
-        email: payload.email.trim(),
-        invitee_name: payload.inviteeName?.trim() || null,
+        email: targetProfile?.email ?? payload.email.trim(),
+        invitee_name: targetProfile?.full_name ?? (payload.inviteeName?.trim() || null),
         role_label: payload.roleLabel?.trim() || "Collaborator",
         invited_by: user.id,
         invited_by_name: profile.full_name,
