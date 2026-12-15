@@ -21,9 +21,19 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL PRIVILEGES ON ROUTINES TO service_role;
 
--- 2. Allow authenticated students to insert their own initial student profile row
--- (Scoped strictly by RLS so a user can only create their own row with role = 'student')
-GRANT INSERT ON public.profiles TO authenticated;
+-- 2. Allow authenticated students to view public/campus peers (/network) and insert their own student profile row
+GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
+
+DROP POLICY IF EXISTS profiles_select_own_or_staff ON public.profiles;
+CREATE POLICY profiles_select_own_or_staff
+  ON public.profiles
+  FOR SELECT
+  TO authenticated
+  USING (
+    id = auth.uid()
+    OR visibility IN ('public', 'campus')
+    OR public.is_support_staff()
+  );
 
 DROP POLICY IF EXISTS profiles_insert_own_student ON public.profiles;
 CREATE POLICY profiles_insert_own_student
@@ -35,5 +45,6 @@ CREATE POLICY profiles_insert_own_student
     AND role = 'student'
   );
 
--- 3. Reload PostgREST schema cache so privilege/policy changes apply immediately
+-- 3. Ensure PostgREST `service_role` and `authenticated` privileges apply cleanly to peer/profile queries
+-- (Reload PostgREST schema cache so privilege/policy changes apply immediately)
 NOTIFY pgrst, 'reload schema';

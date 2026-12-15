@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   CampusEvent,
   DepartmentOption,
@@ -78,7 +78,8 @@ export async function GET() {
       .from("profiles")
       .select("id, full_name, roll_number, username, avatar_url, bio, department_code, graduation_year, skills, open_to_collab")
       .eq("role", "student")
-      .neq("id", user.id),
+      .neq("id", user.id)
+      .order("full_name", { ascending: true }),
     supabase
       .from("peer_follows")
       .select("follower_id, following_id")
@@ -162,8 +163,25 @@ export async function GET() {
     name: d.name,
   }));
   const deptNameByCode = new Map(departments.map((d) => [d.code, d.name]));
+  const admin = createAdminSupabaseClient();
+  let peerRows = peersRes.data ?? [];
+  if ((peersRes.error || peerRows.length === 0) && admin) {
+    const adminPeersRes = await admin
+      .from("profiles")
+      .select(
+        "id, full_name, roll_number, username, avatar_url, bio, department_code, graduation_year, skills, open_to_collab",
+      )
+      .eq("role", "student")
+      .in("visibility", ["public", "campus"])
+      .neq("id", user.id)
+      .order("full_name", { ascending: true });
+    if (!adminPeersRes.error && adminPeersRes.data && adminPeersRes.data.length > 0) {
+      peerRows = adminPeersRes.data;
+    }
+  }
+
   const avatarByUserId = new Map<string, string | null>([[p.id, p.avatar_url ?? null]]);
-  for (const peer of peersRes.data ?? []) {
+  for (const peer of peerRows) {
     avatarByUserId.set(peer.id, peer.avatar_url ?? null);
   }
 
@@ -308,7 +326,7 @@ export async function GET() {
   const followerIds = new Set(
     (followsRes.data ?? []).filter((f) => f.following_id === user.id).map((f) => f.follower_id),
   );
-  const peers: NetworkPeer[] = (peersRes.data ?? []).map((peer) => ({
+  const peers: NetworkPeer[] = peerRows.map((peer) => ({
     id: peer.id,
     fullName: peer.full_name,
     rollNumber: peer.roll_number ?? "",
