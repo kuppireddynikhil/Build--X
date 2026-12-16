@@ -150,8 +150,8 @@ export function HelpSupportView() {
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Help & Support" }]}
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link href="/guidance">
-              <LifeBuoy className="size-4" aria-hidden /> Project Guidance
+            <Link href="/projects/new?mode=guidance">
+              <LifeBuoy className="size-4" aria-hidden /> Request Guidance
             </Link>
           </Button>
         }
@@ -170,8 +170,11 @@ export function HelpSupportView() {
                 Raise an operational support request for login problems, project upload failures,
                 file errors, profile updates, or team membership issues. For architecture reviews or
                 faculty mentorship, use{" "}
-                <Link href="/guidance" className="text-accent-brand font-medium hover:underline">
-                  Guidance &amp; Mentors
+                <Link
+                  href="/projects/new?mode=guidance"
+                  className="text-accent-brand font-medium hover:underline"
+                >
+                  Request Guidance
                 </Link>
                 .
               </p>

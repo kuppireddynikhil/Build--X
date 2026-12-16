@@ -1,4 +1,5 @@
 import {
+  getR2ConfigError,
   isR2Configured,
   uploadImageBufferToR2,
   verifyImageBuffer,
@@ -38,13 +39,13 @@ export async function POST(request: Request) {
     ownerSegment = user.id;
   }
 
-  if (!isR2Configured()) {
+  const r2Error = getR2ConfigError();
+  if (r2Error || !isR2Configured()) {
     return NextResponse.json(
       {
         ok: false,
         configured: false,
-        error:
-          "Cloudflare R2 storage is not configured (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME).",
+        error: r2Error ?? "Cloudflare R2 storage is not configured.",
       },
       { status: 503 },
     );

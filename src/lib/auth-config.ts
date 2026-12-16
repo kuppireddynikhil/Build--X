@@ -193,7 +193,7 @@ export function validateSignUpInput(input: SignUpInput): SignUpFieldErrors {
 
 export type AuthActionResult =
   | { status: "success"; redirectTo: string; message?: string }
-  | { status: "verification_required"; message: string }
+  | { status: "verification_required"; message: string; email?: string }
   | { status: "pending_backend"; message: string }
   | { status: "error"; message: string };
 

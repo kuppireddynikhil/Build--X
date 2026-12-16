@@ -3,9 +3,169 @@ import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { deleteProjectMediaFromR2 } from "@/lib/storage/r2";
 import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
+<<<<<<< HEAD
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Education } from "@/lib/types";
+=======
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
+>>>>>>> 14af61344cdbd57cf9aef2effb1d6df873c23f54
 import { isProjectEditableStatus, slugify } from "@/lib/utils";
+
+type RequestedTeamMember = {
+  userId?: string;
+  email?: string;
+  roleLabel?: string;
+};
+
+async function syncProjectTeamMembers({
+  supabase,
+  projectId,
+  projectTitle,
+  kind,
+  intent,
+  ownerProfile,
+  requestedMembers,
+}: {
+  supabase: NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>;
+  projectId: string;
+  projectTitle: string;
+  kind: "solo" | "team";
+  intent: "draft" | "submit";
+  ownerProfile: {
+    id: string;
+    full_name: string;
+    roll_number?: string | null;
+    username?: string | null;
+    department_code?: string | null;
+  };
+  requestedMembers?: RequestedTeamMember[];
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const leadRow = {
+    project_id: projectId,
+    user_id: ownerProfile.id,
+    name: ownerProfile.full_name,
+    roll_number: ownerProfile.roll_number ?? null,
+    handle: ownerProfile.username ?? null,
+    department_code: ownerProfile.department_code ?? null,
+    role: "lead" as const,
+    role_label: kind === "team" ? "Team Lead" : "Author",
+  };
+
+  if (kind !== "team") {
+    await supabase.from("project_members").delete().eq("project_id", projectId);
+    const { error } = await supabase.from("project_members").insert(leadRow);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }
+
+  const rawRequested = Array.isArray(requestedMembers) ? requestedMembers : [];
+  const profileLookupClient = createAdminSupabaseClient() ?? supabase;
+
+  const uniqueRequests: RequestedTeamMember[] = [];
+  const seenKeys = new Set<string>([ownerProfile.id]);
+
+  for (const req of rawRequested) {
+    if (!req) continue;
+    const reqId = req.userId?.trim();
+    const reqEmail = req.email?.trim().toLowerCase();
+    const dedupKey = reqId || reqEmail;
+    if (!dedupKey || seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    uniqueRequests.push({
+      userId: reqId,
+      email: reqEmail,
+      roleLabel: req.roleLabel?.trim() || "Collaborator",
+    });
+    if (uniqueRequests.length >= 4) break;
+  }
+
+  if (intent === "submit" && uniqueRequests.length === 0) {
+    return {
+      ok: false,
+      error: "Team projects require at least 1 selected teammate (up to 4 collaborators plus Team Lead).",
+    };
+  }
+
+  const resolvedCollaborators: {
+    project_id: string;
+    user_id: string;
+    name: string;
+    roll_number: string | null;
+    handle: string | null;
+    department_code: string | null;
+    role: "member";
+    role_label: string;
+  }[] = [];
+  const addedUserIds = new Set<string>([ownerProfile.id]);
+
+  for (const item of uniqueRequests) {
+    const queryMember = (
+      client: NonNullable<ReturnType<typeof createAdminSupabaseClient>> | typeof supabase,
+    ) => {
+      let query = client
+        .from("profiles")
+        .select("id, full_name, roll_number, username, department_code, email");
+
+      if (item.userId) {
+        query = query.eq("id", item.userId);
+      } else if (item.email) {
+        query = query.ilike("email", item.email);
+      }
+      return query.maybeSingle();
+    };
+
+    if (!item.userId && !item.email) continue;
+
+    let { data: memberProfile, error: lookupErr } = await queryMember(profileLookupClient);
+    if (lookupErr && profileLookupClient !== supabase) {
+      ({ data: memberProfile, error: lookupErr } = await queryMember(supabase));
+    }
+    if (!memberProfile) {
+      return {
+        ok: false,
+        error: `Team member ${item.email ?? item.userId} was not found in the database.`,
+      };
+    }
+
+    if (addedUserIds.has(memberProfile.id)) continue;
+    addedUserIds.add(memberProfile.id);
+
+    resolvedCollaborators.push({
+      project_id: projectId,
+      user_id: memberProfile.id,
+      name: memberProfile.full_name,
+      roll_number: memberProfile.roll_number ?? null,
+      handle: memberProfile.username ?? null,
+      department_code: memberProfile.department_code ?? null,
+      role: "member",
+      role_label: (item.roleLabel ?? "Collaborator").slice(0, 60) || "Collaborator",
+    });
+  }
+
+  await supabase.from("project_members").delete().eq("project_id", projectId);
+  const { error: insertError } = await supabase
+    .from("project_members")
+    .insert([leadRow, ...resolvedCollaborators]);
+
+  if (insertError) {
+    return { ok: false, error: insertError.message };
+  }
+
+  if (intent === "submit" && resolvedCollaborators.length > 0) {
+    const adminOrClient = createAdminSupabaseClient() ?? supabase;
+    await adminOrClient.from("notifications").insert(
+      resolvedCollaborators.map((member) => ({
+        user_id: member.user_id,
+        type: "project.team_added",
+        title: `Added as ${member.role_label} on "${projectTitle}"`,
+        body: `${ownerProfile.full_name} included you in this team project. It appears in Your Projects once saved and verified.`,
+        href: `/projects/${projectId}`,
+      })),
+    );
+  }
+
+  return { ok: true };
+}
 
 type ActionBody =
   | {
@@ -40,6 +200,7 @@ type ActionBody =
         impact?: string;
         kind: "solo" | "team";
         techs: string[];
+        teamMembers?: RequestedTeamMember[];
         repoUrl?: string;
         demoUrl?: string;
         videoUrl?: string;
@@ -226,6 +387,19 @@ export async function POST(request: Request) {
           .eq("owner_id", user.id);
         if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
 
+        const memberSync = await syncProjectTeamMembers({
+          supabase,
+          projectId: payload.existingId,
+          projectTitle: inp.title,
+          kind: inp.kind,
+          intent: payload.intent,
+          ownerProfile: profile,
+          requestedMembers: inp.teamMembers,
+        });
+        if (!memberSync.ok) {
+          return NextResponse.json({ ok: false, error: memberSync.error }, { status: 400 });
+        }
+
         await notifyUserAndAdmins({
           supabase,
           userId: user.id,
@@ -276,16 +450,19 @@ export async function POST(request: Request) {
       });
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
 
-      await supabase.from("project_members").insert({
-        project_id: id,
-        user_id: user.id,
-        name: profile.full_name,
-        roll_number: profile.roll_number,
-        handle: profile.username,
-        department_code: profile.department_code,
-        role: "lead",
-        role_label: "Author",
+      const memberSync = await syncProjectTeamMembers({
+        supabase,
+        projectId: id,
+        projectTitle: inp.title,
+        kind: inp.kind,
+        intent: payload.intent,
+        ownerProfile: profile,
+        requestedMembers: inp.teamMembers,
       });
+      if (!memberSync.ok) {
+        await supabase.from("projects").delete().eq("id", id).eq("owner_id", user.id);
+        return NextResponse.json({ ok: false, error: memberSync.error }, { status: 400 });
+      }
 
       await notifyUserAndAdmins({
         supabase,
@@ -539,19 +716,29 @@ export async function POST(request: Request) {
     }
 
     case "sendTeamInvite": {
-      const [{ data: team }, { data: proj }] = await Promise.all([
+      const targetEmail = payload.email.trim().toLowerCase();
+      const escapedEmail = targetEmail.replace(/[\\%_]/g, "\\$&");
+      const lookupClient = createAdminSupabaseClient() ?? supabase;
+
+      const [{ data: team }, { data: proj }, { data: targetProfile }] = await Promise.all([
         supabase.from("teams").select("name").eq("id", payload.teamId).maybeSingle(),
         payload.projectId
           ? supabase.from("projects").select("title").eq("id", payload.projectId).maybeSingle()
           : Promise.resolve({ data: null }),
+        lookupClient
+          .from("profiles")
+          .select("id, full_name, email")
+          .ilike("email", escapedEmail)
+          .maybeSingle(),
       ]);
+
       const { error } = await supabase.from("team_invites").insert({
         team_id: payload.teamId,
         team_name: team?.name ?? "Student Team",
         project_id: payload.projectId ?? null,
         project_title: proj?.title ?? null,
-        email: payload.email.trim(),
-        invitee_name: payload.inviteeName?.trim() || null,
+        email: targetProfile?.email ?? payload.email.trim(),
+        invitee_name: targetProfile?.full_name ?? (payload.inviteeName?.trim() || null),
         role_label: payload.roleLabel?.trim() || "Collaborator",
         invited_by: user.id,
         invited_by_name: profile.full_name,
@@ -641,7 +828,7 @@ export async function POST(request: Request) {
         type: "guidance.created",
         title: `Guidance ticket #${created.number} submitted`,
         body: created.subject,
-        href: "/guidance",
+        href: "/projects/new?mode=guidance",
       });
 
       return NextResponse.json({ ok: true, id: created.id, number: created.number });

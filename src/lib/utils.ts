@@ -220,3 +220,30 @@ export function toEmbedVideoUrl(url: string | null | undefined): string | null {
 
   return null;
 }
+
+/**
+ * Validates whether a teammate search string is a specific college email prefix
+ * (e.g. `2024csm`, `2024csm.r1`, or `sri.yamini@svce.edu.in`). Rejects bare years
+ * like `2024` / `2025` (to avoid thousands of broad matches) and plain non-email names.
+ */
+export function isValidEmailLookupPrefix(raw: string): boolean {
+  const q = raw.trim().toLowerCase();
+  if (!q || /\s/.test(q)) return false;
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~@-]+$/.test(q)) return false;
+
+  if (/^\d/.test(q)) {
+    return /^\d{4}[a-z]{2,}/.test(q);
+  }
+
+  if (q.includes("@")) {
+    const [localPart] = q.split("@");
+    return Boolean(localPart && localPart.length >= 2);
+  }
+
+  if (q.includes(".") && !q.startsWith(".") && q.length >= 5) {
+    const [firstSeg] = q.split(".");
+    return Boolean(firstSeg && firstSeg.length >= 2);
+  }
+
+  return false;
+}

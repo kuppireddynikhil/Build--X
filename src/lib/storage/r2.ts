@@ -26,16 +26,39 @@ type R2Config = {
   publicUrl: string | null;
 };
 
-export function getR2Config(): R2Config | null {
+const PLACEHOLDER_RE = /^(your[-_]|placeholder|example|<)/i;
+
+export function getR2ConfigError(): string | null {
   const accountId = process.env.R2_ACCOUNT_ID?.trim();
   const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
   const bucketName = process.env.R2_BUCKET_NAME?.trim();
 
   if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+    return "Cloudflare R2 storage is not configured (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME).";
+  }
+
+  if (
+    PLACEHOLDER_RE.test(accountId) ||
+    PLACEHOLDER_RE.test(accessKeyId) ||
+    PLACEHOLDER_RE.test(secretAccessKey) ||
+    !/^[a-f0-9]{32}$/i.test(accountId)
+  ) {
+    return "Cloudflare R2 credentials in .env.local are placeholders or invalid (R2_ACCOUNT_ID must be your 32-character Cloudflare Account ID). Replace them with real R2 keys and restart the server.";
+  }
+
+  return null;
+}
+
+export function getR2Config(): R2Config | null {
+  if (getR2ConfigError()) {
     return null;
   }
 
+  const accountId = process.env.R2_ACCOUNT_ID!.trim();
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID!.trim();
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY!.trim();
+  const bucketName = process.env.R2_BUCKET_NAME!.trim();
   const publicUrl = process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, "") || null;
   return {
     accountId,

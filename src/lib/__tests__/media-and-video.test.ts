@@ -6,6 +6,7 @@ import {
   getOrganizationGmailComposeUrl,
   getOrganizationSupportEmail,
   isProjectEditableStatus,
+  isValidEmailLookupPrefix,
   sortOrganizationEventsByPriority,
   toEmbedVideoUrl,
 } from "../utils";
@@ -152,4 +153,25 @@ test("getOrganizationSupportEmail and getOrganizationGmailComposeUrl build Gmail
     getOrganizationGmailComposeUrl({ id: "org-gdg", name: "Google Developer Groups on Campus" }),
     "https://mail.google.com/mail/u/0/?fs=1&to=gdg.support@buildx.com&tf=cm",
   );
+});
+
+test("isValidEmailLookupPrefix blocks bare years and plain names, and allows branch+roll prefixes", () => {
+  // Bare years or incomplete branch must be rejected
+  assert.equal(isValidEmailLookupPrefix(""), false);
+  assert.equal(isValidEmailLookupPrefix("2024"), false);
+  assert.equal(isValidEmailLookupPrefix("2025"), false);
+  assert.equal(isValidEmailLookupPrefix("2024c"), false);
+  assert.equal(isValidEmailLookupPrefix("2024."), false);
+
+  // Plain non-email names must be rejected
+  assert.equal(isValidEmailLookupPrefix("Yamini"), false);
+  assert.equal(isValidEmailLookupPrefix("nikhil"), false);
+
+  // Branch-qualified prefixes and full/dotted emails must be allowed
+  assert.equal(isValidEmailLookupPrefix("2024csm"), true);
+  assert.equal(isValidEmailLookupPrefix("2024csm.r1"), true);
+  assert.equal(isValidEmailLookupPrefix("2024csm.r153@svce.edu.in"), true);
+  assert.equal(isValidEmailLookupPrefix("2024it.r05"), true);
+  assert.equal(isValidEmailLookupPrefix("sri.yamini"), true);
+  assert.equal(isValidEmailLookupPrefix("sri.yamini@svce.edu.in"), true);
 });

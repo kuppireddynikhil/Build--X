@@ -19,7 +19,7 @@ export const AI_PORTAL_GUIDES: { label: string; href: string }[] = [
   { label: "Your Projects", href: "/projects" },
   { label: "Raise a Ticket", href: "/help" },
   { label: "Teams & Invites", href: "/teams" },
-  { label: "Guidance & Mentors", href: "/guidance" },
+  { label: "Request Guidance", href: "/projects/new?mode=guidance" },
 ];
 
 /**

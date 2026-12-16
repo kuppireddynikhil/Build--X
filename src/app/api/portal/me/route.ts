@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   CampusEvent,
   DepartmentOption,
@@ -22,60 +22,23 @@ import type {
   SupportTicketMessage,
 } from "@/lib/types";
 
-async function probeSupabaseConnection(
-  supabase: NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>,
-): Promise<boolean> {
-  try {
-    const timeout = new Promise<{ timedOut: true }>((resolve) =>
-      setTimeout(() => resolve({ timedOut: true }), 2500),
-    );
-    const probe = supabase.from("departments").select("id").limit(1);
-    const result = await Promise.race([probe, timeout]);
-    if ("timedOut" in result) return false;
-    if (result.status === 0 || result.status >= 500) return false;
-    if (result.error) {
-      const msg = `${result.error.message ?? ""} ${result.error.details ?? ""}`.toLowerCase();
-      const code = (result.error.code ?? "").toUpperCase();
-      if (
-        msg.includes("fetch failed") ||
-        msg.includes("econnrefused") ||
-        msg.includes("enotfound") ||
-        msg.includes("etimedout") ||
-        msg.includes("network") ||
-        code.startsWith("PGRST0")
-      ) {
-        return false;
-      }
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function GET() {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ configured: false, connected: false, authenticated: false });
+    return NextResponse.json({ configured: false, authenticated: false });
   }
 
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
-    return NextResponse.json({ configured: false, connected: false, authenticated: false });
+    return NextResponse.json({ configured: false, authenticated: false });
   }
 
-  let user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null = null;
-  let authError: unknown = null;
-  try {
-    const authRes = await supabase.auth.getUser();
-    user = authRes.data.user;
-    authError = authRes.error;
-  } catch (err) {
-    authError = err;
-  }
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    const connected = await probeSupabaseConnection(supabase);
-    return NextResponse.json({ configured: true, connected, authenticated: false });
+    return NextResponse.json({ configured: true, authenticated: false });
   }
 
   const [
@@ -115,7 +78,8 @@ export async function GET() {
       .from("profiles")
       .select("id, full_name, roll_number, username, avatar_url, bio, department_code, graduation_year, skills, open_to_collab")
       .eq("role", "student")
-      .neq("id", user.id),
+      .neq("id", user.id)
+      .order("full_name", { ascending: true }),
     supabase
       .from("peer_follows")
       .select("follower_id, following_id")
@@ -200,6 +164,27 @@ export async function GET() {
     name: d.name,
   }));
   const deptNameByCode = new Map(departments.map((d) => [d.code, d.name]));
+  const admin = createAdminSupabaseClient();
+  let peerRows = peersRes.data ?? [];
+  if ((peersRes.error || peerRows.length === 0) && admin) {
+    const adminPeersRes = await admin
+      .from("profiles")
+      .select(
+        "id, full_name, roll_number, username, avatar_url, bio, department_code, graduation_year, skills, open_to_collab",
+      )
+      .eq("role", "student")
+      .in("visibility", ["public", "campus"])
+      .neq("id", user.id)
+      .order("full_name", { ascending: true });
+    if (!adminPeersRes.error && adminPeersRes.data && adminPeersRes.data.length > 0) {
+      peerRows = adminPeersRes.data;
+    }
+  }
+
+  const avatarByUserId = new Map<string, string | null>([[p.id, p.avatar_url ?? null]]);
+  for (const peer of peerRows) {
+    avatarByUserId.set(peer.id, peer.avatar_url ?? null);
+  }
 
   const upvotedProjectIds = new Set((upvotesRes.data ?? []).map((r) => r.project_id));
   const savedProjectIds = (savedRes.data ?? []).map((r) => r.project_id);
@@ -271,7 +256,7 @@ export async function GET() {
             name: m.name,
             rollNumber: m.roll_number ?? null,
             handle: m.handle ?? null,
-            avatarUrl: null,
+            avatarUrl: m.user_id ? (avatarByUserId.get(m.user_id) ?? null) : null,
             departmentCode: m.department_code ?? null,
             role: m.role === "lead" ? "lead" : "member",
             roleLabel: m.role_label ?? "Member",
@@ -311,12 +296,12 @@ export async function GET() {
       parentId: row.parent_id ?? null,
       body: row.body,
       createdAt: row.created_at,
-      author: {
+        author: {
         id: row.author_id,
         name: row.author_name,
         rollNumber: row.author_roll_number ?? null,
         handle: row.author_handle ?? null,
-        avatarUrl: null,
+        avatarUrl: avatarByUserId.get(row.author_id) ?? null,
         departmentCode: row.author_department_code ?? null,
       },
       likeCount: likeInfo.count,
@@ -342,7 +327,7 @@ export async function GET() {
   const followerIds = new Set(
     (followsRes.data ?? []).filter((f) => f.following_id === user.id).map((f) => f.follower_id),
   );
-  const peers: NetworkPeer[] = (peersRes.data ?? []).map((peer) => ({
+  const peers: NetworkPeer[] = peerRows.map((peer) => ({
     id: peer.id,
     fullName: peer.full_name,
     rollNumber: peer.roll_number ?? "",

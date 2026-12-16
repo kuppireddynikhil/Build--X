@@ -12,7 +12,7 @@
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
    SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
    ```
-   > **Security:** `.env.local` is gitignored. Never expose `SUPABASE_SERVICE_ROLE_KEY` to browser code (`NEXT_PUBLIC_*`). It is used strictly server-side in `src/app/api/auth/*` and `scripts/seed-supabase.mjs`.
+   > **Security:** `.env.local` is gitignored. Never expose `SUPABASE_SERVICE_ROLE_KEY` to browser code (`NEXT_PUBLIC_*`). It is used strictly server-side in `src/app/api/*`.
 
 3. **Apply the complete database schema, RLS policies, private storage bucket, and 48-hour RPC**:
    - Open your Supabase **SQL Editor** (or run via `psql` / `supabase db reset`) and execute:
@@ -20,11 +20,12 @@
      - `supabase/migrations/20261211000002_dynamic_portal_tables.sql`
      - `supabase/migrations/20261212000001_organization_event_ongoing.sql`
 
-4. **Seed Supabase Auth users + distinct Projects, Certificates, Events, and Support Tickets**:
-   ```bash
-   pnpm seed:supabase
-   ```
-   This script (`scripts/seed-supabase.mjs`) creates 3 synthetic student accounts + 1 support admin in `auth.users` and seeds all corresponding tables (`departments`, `profiles`, `projects`, `events`, `event_registrations`, `certificates`, `support_tickets`, `ticket_messages`).
+4. **Seed Supabase Auth users + Projects, Certificates, Events, Organizations, and Support Tickets**:
+   Run the SQL seed files in `supabase/seed/` in your Supabase SQL Editor:
+   - `supabase/seed/help-support-demo.sql`
+   - `supabase/seed/phase2_full_demo_data.sql`
+   - `supabase/seed/gdg_on_campus_seed.sql`
+   - `supabase/seed/csm_2024_students_seed.sql` (optional: 329 CSM 2024 students)
 
 5. **Run the app**:
    ```bash
@@ -36,7 +37,7 @@
 
 ## 2. Seeded Test Login Credentials
 
-All test accounts use the password **`BuildX2026`** (seeded directly by both `supabase/seed/help-support-demo.sql` and `pnpm seed:supabase`). Each test user sees **only their own** profile, certificates, event registrations, projects (published + own drafts), notifications, and Help & Support tickets:
+All test accounts use the password **`BuildX2026`** (seeded directly by `supabase/seed/help-support-demo.sql`). Each test user sees **only their own** profile, certificates, event registrations, projects (published + own drafts), notifications, and Help & Support tickets:
 
 | User | Username | Email | Password | Dept & Year | Projects / Certs / Events | Help & Support State |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -46,20 +47,6 @@ All test accounts use the password **`BuildX2026`** (seeded directly by both `su
 | Support Staff | `demo_support_admin` | `demo.support.admin@svce.edu.in` | `BuildX2026` | CSE | Support reviewer role (`support_staff`) | Responds to student tickets |
 
 > **Single-User Help & Support View:** `/help` displays only the currently authenticated student's profile details, their own raised tickets, and their non-internal conversation messages.
-
-### Organization roster demo accounts (optional)
-
-The organization roster can be provisioned as student accounts without changing or rerunning a database migration. The script reads approved organizations and their existing `organization_members` rows, creates one Supabase Auth user per unique roster email, and inserts matching `profiles` rows. Existing accounts are left unchanged. Newly generated random passwords are written to the gitignored `.organization-demo-credentials.csv` file; store that file securely and delete it when it is no longer needed.
-
-The roster uses institutional email addresses. To prevent accidental account creation for real people, the script requires an explicit confirmation that the roster users are fictional sample identities. In PowerShell, after checking the data and choosing the intended Supabase project:
-
-```powershell
-$env:ALLOW_SYNTHETIC_ORGANIZATION_USERS = "true"
-pnpm seed:organization-accounts
-Remove-Item Env:ALLOW_SYNTHETIC_ORGANIZATION_USERS
-```
-
-New profiles intentionally have no branch/year until those details are available; existing profile details are displayed when the current viewer is allowed to read them. Organization member cards do not expose roster email or LinkedIn links. The organization Projects tab only shows approved, published, or featured projects owned by a listed member account. Explore includes approved projects as well.
 
 ### Organization event status
 

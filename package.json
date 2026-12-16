@@ -8,9 +8,7 @@
     "build": "next build",
     "start": "next start --port 3001",
     "lint": "eslint .",
-    "typecheck": "next typegen && tsc --noEmit",
-    "seed:supabase": "node scripts/seed-supabase.mjs",
-    "seed:organization-accounts": "node scripts/seed-organization-accounts.mjs"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",

@@ -1,5 +1,5 @@
 import { UIProviders } from "@/components/blocks/theme";
-import { PortalShell } from "@/components/portal-shell";
+import { PortalShell } from "@/components/layout/portal-shell";
 import { StudentStoreProvider } from "@/lib/student-store";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
