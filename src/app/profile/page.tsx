@@ -12,7 +12,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "@/components/ui/sonner";
+import {
+  addSkillName,
+  loadEducation,
+  removeSkillAt,
+  saveEducation,
+  toSkillItems,
+} from "@/lib/profile-details";
 import { useStudentStore } from "@/lib/student-store";
+import type { Education } from "@/lib/types";
 import { formatDate, formatStudentTag, initials } from "@/lib/utils";
 import {
   Award,
@@ -21,15 +40,119 @@ import {
   FolderKanban,
   GitBranch,
   Globe,
+  GraduationCap,
   Mail,
+  Plus,
   Rocket,
   Users,
+  X,
 } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
 
 export default function ProfilePage() {
-  const { state, taxonomy } = useStudentStore();
+  const { state, actions, taxonomy } = useStudentStore();
   const profile = state.viewer;
+  const [educationData, setEducationData] = useState<{
+    studentId: string;
+    education: Education | null;
+  } | null>(null);
+  const education =
+    profile.education ??
+    (educationData?.studentId === profile.id ? educationData.education : null);
+  const [educationDialogOpen, setEducationDialogOpen] = useState(false);
+  const [institutionName, setInstitutionName] = useState("");
+  const [passOutYear, setPassOutYear] = useState("");
+  const [cgpa, setCgpa] = useState("");
+  const [skillDialogOpen, setSkillDialogOpen] = useState(false);
+  const [newSkillName, setNewSkillName] = useState("");
+
+  useEffect(() => {
+    if (!profile.id) return;
+    let active = true;
+    const studentId = profile.id;
+    void Promise.resolve()
+      .then(() => loadEducation(studentId))
+      .then((savedEducation) => {
+        if (active) setEducationData({ studentId, education: savedEducation });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error("Unable to load saved education details.", error);
+        toast.error("Unable to load saved education details.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile.id]);
+
+  const openEducationEditor = () => {
+    setInstitutionName(education?.institutionName ?? "");
+    setPassOutYear(education?.passOutYear.toString() ?? "");
+    setCgpa(education?.cgpa.toString() ?? "");
+    setEducationDialogOpen(true);
+  };
+
+  const handleEducationSave = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedInstitution = institutionName.trim();
+    const parsedYear = Number(passOutYear);
+    const parsedCgpa = Number(cgpa);
+    const latestAllowedYear = new Date().getFullYear() + 10;
+
+    if (!trimmedInstitution) {
+      toast.error("Enter your school or institution name.");
+      return;
+    }
+    if (!passOutYear.trim()) {
+      toast.error("Enter your pass out year.");
+      return;
+    }
+    if (!Number.isInteger(parsedYear) || parsedYear < 1900 || parsedYear > latestAllowedYear) {
+      toast.error(`Enter a valid pass out year between 1900 and ${latestAllowedYear}.`);
+      return;
+    }
+    if (!cgpa.trim()) {
+      toast.error("Enter your CGPA.");
+      return;
+    }
+    if (!Number.isFinite(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10) {
+      toast.error("Enter a valid CGPA between 0 and 10.");
+      return;
+    }
+
+    const nextEducation = {
+      institutionName: trimmedInstitution,
+      passOutYear: parsedYear,
+      cgpa: parsedCgpa,
+    };
+    try {
+      saveEducation(profile.id, nextEducation);
+      actions.updateProfile({ education: nextEducation });
+      setEducationData({ studentId: profile.id, education: nextEducation });
+      setEducationDialogOpen(false);
+      toast.success("Education details saved.");
+    } catch (error) {
+      console.error("Unable to save education details.", error);
+      toast.error("Unable to save education details. Please try again.");
+    }
+  };
+
+  const handleAddSkill = () => {
+    const result = addSkillName(profile.skills, newSkillName);
+    if (result.error === "empty") {
+      toast.error("Enter a skill name.");
+      return;
+    }
+    if (result.error === "duplicate") {
+      toast.error("That skill is already in your profile.");
+      return;
+    }
+    actions.updateProfile({ skills: result.skills });
+    setNewSkillName("");
+    setSkillDialogOpen(false);
+    toast.success("Skill added.");
+  };
 
   const myProjects = state.projects.filter(
     (p) => p.ownerId === profile.id || p.members.some((m) => m.id === profile.id),
@@ -114,20 +237,42 @@ export default function ProfilePage() {
               </span>
             </div>
 
-            {profile.skills.length ? (
-              <div className="grid gap-1.5 pt-1">
+            <div className="grid gap-1.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
                   Skills
                 </p>
+                <Button size="sm" variant="outline" onClick={() => setSkillDialogOpen(true)}>
+                  <Plus className="size-3.5" aria-hidden /> Add Skill
+                </Button>
+              </div>
+              {profile.skills.length === 0 ? (
+                <p className="text-muted-foreground py-1 text-sm">
+                  No skills added yet. Add the skills you would like to share.
+                </p>
+              ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {profile.skills.map((sk) => (
-                    <Badge key={sk} variant="secondary">
-                      {sk}
+                  {toSkillItems(profile.skills).map((skill, index) => (
+                    <Badge key={skill.id} variant="secondary" className="pr-1">
+                      {skill.name}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${skill.name}`}
+                        className="text-muted-foreground hover:text-foreground ml-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => {
+                          actions.updateProfile({
+                            skills: removeSkillAt(profile.skills, index),
+                          });
+                          toast.success(`${skill.name} removed.`);
+                        }}
+                      >
+                        <X className="size-3" aria-hidden />
+                      </button>
                     </Badge>
                   ))}
                 </div>
-              </div>
-            ) : null}
+              )}
+            </div>
 
             {(profile.githubUrl || profile.linkedinUrl || profile.portfolioUrl) ? (
               <div className="flex flex-wrap gap-2 pt-2">
@@ -155,6 +300,44 @@ export default function ProfilePage() {
               </div>
             ) : null}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <div className="space-y-1">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GraduationCap className="text-primary size-4" aria-hidden />
+              Education
+            </CardTitle>
+            <CardDescription>Your school or institution details</CardDescription>
+          </div>
+          <Button size="sm" variant="outline" onClick={openEducationEditor}>
+            <Edit3 className="size-3.5" aria-hidden />
+            {education ? "Edit Education" : "Add Education"}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {education ? (
+            <dl className="grid gap-4 sm:grid-cols-3">
+              <div className="min-w-0">
+                <dt className="text-muted-foreground text-xs">School / Institution</dt>
+                <dd className="mt-1 truncate text-sm font-medium">{education.institutionName}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">Pass Out Year</dt>
+                <dd className="mt-1 text-sm font-medium">{education.passOutYear}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">CGPA</dt>
+                <dd className="mt-1 text-sm font-medium">{education.cgpa}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="text-muted-foreground py-2 text-sm">
+              No education details added yet.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -254,6 +437,104 @@ export default function ProfilePage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={educationDialogOpen} onOpenChange={setEducationDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{education ? "Edit Education" : "Add Education"}</DialogTitle>
+            <DialogDescription>
+              Add your school or institution, pass out year, and CGPA.
+            </DialogDescription>
+          </DialogHeader>
+          <form id="education-form" className="grid gap-4" onSubmit={handleEducationSave}>
+            <div className="grid gap-2">
+              <Label htmlFor="institution-name">School / Institution Name</Label>
+              <Input
+                id="institution-name"
+                autoComplete="organization"
+                maxLength={120}
+                required
+                value={institutionName}
+                onChange={(event) => setInstitutionName(event.target.value)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="pass-out-year">Pass Out Year</Label>
+              <Input
+                id="pass-out-year"
+                type="number"
+                min={1900}
+                max={new Date().getFullYear() + 10}
+                step={1}
+                required
+                value={passOutYear}
+                onChange={(event) => setPassOutYear(event.target.value)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="cgpa">CGPA</Label>
+              <Input
+                id="cgpa"
+                type="number"
+                min={0}
+                max={10}
+                step="0.01"
+                required
+                value={cgpa}
+                onChange={(event) => setCgpa(event.target.value)}
+              />
+            </div>
+          </form>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEducationDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="education-form">
+              Save Education
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={skillDialogOpen} onOpenChange={setSkillDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a Skill</DialogTitle>
+            <DialogDescription>
+              Enter any technical or non-technical skill you want to share.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label htmlFor="new-skill-name">Skill Name</Label>
+            <Input
+              id="new-skill-name"
+              autoComplete="off"
+              maxLength={80}
+              placeholder="e.g. Public Speaking"
+              value={newSkillName}
+              onChange={(event) => setNewSkillName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleAddSkill();
+                }
+              }}
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSkillDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={handleAddSkill}>
+              Add Skill
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

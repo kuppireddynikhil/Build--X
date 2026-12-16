@@ -4,6 +4,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { deleteProjectMediaFromR2 } from "@/lib/storage/r2";
 import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { Education } from "@/lib/types";
 import { isProjectEditableStatus, slugify } from "@/lib/utils";
 
 type ActionBody =
@@ -22,6 +23,7 @@ type ActionBody =
         visibility?: "public" | "campus" | "private";
         openToCollab?: boolean;
         skills?: string[];
+        education?: Education | null;
       };
     }
   | {
@@ -124,6 +126,21 @@ export async function POST(request: Request) {
     case "updateProfile": {
       const p = payload.patch;
       const updateRow: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (p.education !== undefined && p.education !== null) {
+        const latestAllowedYear = new Date().getFullYear() + 10;
+        if (
+          typeof p.education.institutionName !== "string" ||
+          !p.education.institutionName.trim() ||
+          !Number.isInteger(p.education.passOutYear) ||
+          p.education.passOutYear < 1900 ||
+          p.education.passOutYear > latestAllowedYear ||
+          !Number.isFinite(p.education.cgpa) ||
+          p.education.cgpa < 0 ||
+          p.education.cgpa > 10
+        ) {
+          return NextResponse.json({ ok: false, error: "Invalid education details." }, { status: 400 });
+        }
+      }
       if (p.fullName !== undefined) updateRow.full_name = p.fullName;
       if (p.handle !== undefined) updateRow.username = p.handle;
       if (p.rollNumber !== undefined) updateRow.roll_number = p.rollNumber;
@@ -136,6 +153,7 @@ export async function POST(request: Request) {
       if (p.visibility !== undefined) updateRow.visibility = p.visibility;
       if (p.openToCollab !== undefined) updateRow.open_to_collab = p.openToCollab;
       if (p.skills !== undefined) updateRow.skills = p.skills;
+      if (p.education !== undefined) updateRow.education = p.education;
 
       const { error } = await supabase.from("profiles").update(updateRow).eq("id", user.id);
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });

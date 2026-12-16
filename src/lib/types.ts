@@ -24,6 +24,18 @@ export type TagOption = {
   kind: "category" | "domain" | "award";
 };
 
+export type Education = {
+  institutionName: string;
+  passOutYear: number;
+  cgpa: number;
+};
+
+export type Skill = {
+  id: string;
+  name: string;
+  category?: string;
+};
+
 export type TechOption = {
   slug: string;
   name: string;
@@ -47,6 +59,7 @@ export type StudentProfile = {
   visibility: "public" | "campus" | "private";
   openToCollab: boolean;
   skills: string[];
+  education?: Education | null;
 };
 
 export type ProjectMemberItem = {

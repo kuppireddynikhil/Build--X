@@ -15,11 +15,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
+import { addSkillName, loadEducation, removeEducation, saveEducation } from "@/lib/profile-details";
 import { uploadImageFile } from "@/lib/storage/client-upload";
 import { useStudentStore } from "@/lib/student-store";
+import type { Education } from "@/lib/types";
 import { initials } from "@/lib/utils";
 import { KeyRound, Loader2, Lock, Save, Upload, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const selectClass =
   "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
@@ -41,12 +43,57 @@ export default function EditProfilePage() {
   const [visibility, setVisibility] = useState(viewer.visibility);
   const [openToCollab, setOpenToCollab] = useState(viewer.openToCollab);
   const [selectedSkills, setSelectedSkills] = useState<string[]>(viewer.skills);
+  const [newSkillName, setNewSkillName] = useState("");
+  const [institutionName, setInstitutionName] = useState(viewer.education?.institutionName ?? "");
+  const [passOutYear, setPassOutYear] = useState(viewer.education?.passOutYear.toString() ?? "");
+  const [cgpa, setCgpa] = useState(viewer.education?.cgpa.toString() ?? "");
 
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
 
-  const remainingSkills = taxonomy.profileSkills.filter((s) => !selectedSkills.includes(s));
+  const remainingSkills = taxonomy.profileSkills.filter(
+    (skill) =>
+      !selectedSkills.some(
+        (selected) => selected.trim().toLowerCase() === skill.toLowerCase(),
+      ),
+  );
+
+  useEffect(() => {
+    if (!viewer.id) return;
+    let active = true;
+    const studentId = viewer.id;
+    void Promise.resolve()
+      .then(() => viewer.education ?? loadEducation(studentId))
+      .then((savedEducation) => {
+        if (!active || !savedEducation) return;
+        setInstitutionName(savedEducation.institutionName);
+        setPassOutYear(savedEducation.passOutYear.toString());
+        setCgpa(savedEducation.cgpa.toString());
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error("Unable to load saved education details.", error);
+        toast.error("Unable to load saved education details.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewer.id, viewer.education]);
+
+  const handleAddSkill = () => {
+    const result = addSkillName(selectedSkills, newSkillName);
+    if (result.error === "empty") {
+      toast.error("Enter a skill name.");
+      return;
+    }
+    if (result.error === "duplicate") {
+      toast.error("That skill is already in your profile.");
+      return;
+    }
+    setSelectedSkills(result.skills);
+    setNewSkillName("");
+  };
 
   const handleAvatarUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -72,7 +119,7 @@ export default function EditProfilePage() {
     <div className="grid max-w-4xl gap-6">
       <PageHeader
         title="Edit Profile"
-        description="Manage your Build-X avatar, username, roll number, skills, social links, and password."
+        description="Manage your Build-X profile, skills, education, social links, and password."
         breadcrumbs={[{ label: "Settings", href: "/settings/profile" }, { label: "Edit Profile" }]}
       />
 
@@ -84,6 +131,58 @@ export default function EditProfilePage() {
             toast.error("Full name and username are required.");
             return;
           }
+          const hasEducationInput =
+            institutionName.trim() !== "" || passOutYear.trim() !== "" || cgpa.trim() !== "";
+          let education: Education | null = null;
+          if (hasEducationInput) {
+            const trimmedInstitution = institutionName.trim();
+            const parsedYear = Number(passOutYear);
+            const parsedCgpa = Number(cgpa);
+            const latestAllowedYear = new Date().getFullYear() + 10;
+
+            if (!trimmedInstitution) {
+              toast.error("Enter your school or institution name.");
+              return;
+            }
+            if (!passOutYear.trim()) {
+              toast.error("Enter your pass out year.");
+              return;
+            }
+            if (
+              !Number.isInteger(parsedYear) ||
+              parsedYear < 1900 ||
+              parsedYear > latestAllowedYear
+            ) {
+              toast.error(`Enter a valid pass out year between 1900 and ${latestAllowedYear}.`);
+              return;
+            }
+            if (!cgpa.trim()) {
+              toast.error("Enter your CGPA.");
+              return;
+            }
+            if (!Number.isFinite(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10) {
+              toast.error("Enter a valid CGPA between 0 and 10.");
+              return;
+            }
+            education = {
+              institutionName: trimmedInstitution,
+              passOutYear: parsedYear,
+              cgpa: parsedCgpa,
+            };
+          }
+
+          try {
+            if (education) {
+              saveEducation(viewer.id, education);
+            } else {
+              removeEducation(viewer.id);
+            }
+          } catch (error) {
+            console.error("Unable to save education details.", error);
+            toast.error("Unable to save education details. Please try again.");
+            return;
+          }
+
           actions.updateProfile({
             fullName: fullName.trim(),
             handle: handle.trim().toLowerCase(),
@@ -97,6 +196,7 @@ export default function EditProfilePage() {
             visibility,
             openToCollab,
             skills: selectedSkills,
+            education,
           });
           toast.success("Profile changes saved.");
         }}
@@ -105,7 +205,7 @@ export default function EditProfilePage() {
           <CardHeader>
             <CardTitle>Edit Profile &amp; Avatar</CardTitle>
             <CardDescription>
-              Update your avatar, username, roll number, skills, and portfolio links.
+              Update your avatar, personal details, skills, education, and portfolio links.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6">
@@ -203,7 +303,7 @@ export default function EditProfilePage() {
 
             <div className="grid gap-2">
               <label htmlFor="ep-skill-select" className="text-sm font-medium">
-                Skills (Dropdown of predefined skills)
+                Skills
               </label>
               <select
                 id="ep-skill-select"
@@ -211,8 +311,13 @@ export default function EditProfilePage() {
                 value=""
                 onChange={(e) => {
                   const val = e.target.value;
-                  if (val && !selectedSkills.includes(val)) {
-                    setSelectedSkills((prev) => [...prev, val]);
+                  if (val) {
+                    const result = addSkillName(selectedSkills, val);
+                    if (result.error === "duplicate") {
+                      toast.error("That skill is already in your profile.");
+                    } else if (!result.error) {
+                      setSelectedSkills(result.skills);
+                    }
                   }
                 }}
               >
@@ -223,6 +328,29 @@ export default function EditProfilePage() {
                   </option>
                 ))}
               </select>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  aria-label="Custom skill"
+                  placeholder="Add another skill"
+                  maxLength={80}
+                  value={newSkillName}
+                  onChange={(e) => setNewSkillName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddSkill();
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleAddSkill}
+                >
+                  Add Skill
+                </Button>
+              </div>
 
               {selectedSkills.length ? (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -243,6 +371,47 @@ export default function EditProfilePage() {
                   ))}
                 </div>
               ) : null}
+            </div>
+
+            <div className="grid gap-4 border-t pt-5">
+              <div>
+                <h3 className="text-sm font-semibold">Education Details</h3>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  Add your institution, pass out year, and CGPA.
+                </p>
+              </div>
+              <FormField label="School / Institution Name" htmlFor="ep-institution">
+                <Input
+                  id="ep-institution"
+                  autoComplete="organization"
+                  maxLength={160}
+                  value={institutionName}
+                  onChange={(e) => setInstitutionName(e.target.value)}
+                />
+              </FormField>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Pass Out Year" htmlFor="ep-pass-out-year">
+                  <Input
+                    id="ep-pass-out-year"
+                    type="number"
+                    min={1900}
+                    max={new Date().getFullYear() + 10}
+                    value={passOutYear}
+                    onChange={(e) => setPassOutYear(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="CGPA" htmlFor="ep-cgpa">
+                  <Input
+                    id="ep-cgpa"
+                    type="number"
+                    min={0}
+                    max={10}
+                    step="0.01"
+                    value={cgpa}
+                    onChange={(e) => setCgpa(e.target.value)}
+                  />
+                </FormField>
+              </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">

@@ -191,6 +191,7 @@ export async function GET() {
     visibility: (p.visibility as StudentProfile["visibility"]) ?? "campus",
     openToCollab: Boolean(p.open_to_collab),
     skills: Array.isArray(p.skills) ? p.skills : [],
+    education: p.education ?? null,
   };
 
   const departments: DepartmentOption[] = (departmentsRes.data ?? []).map((d) => ({
