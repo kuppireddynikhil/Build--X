@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { normalizeEducationEntries } from "@/lib/profile-details";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import type { StudentCertificate, StudentProfile, StudentProject } from "@/lib/types";
@@ -114,6 +115,7 @@ export async function GET(
           visibility: "campus",
           openToCollab: false,
           skills: [],
+          education: [],
         };
 
         return NextResponse.json({
@@ -169,6 +171,7 @@ export async function GET(
     visibility: (p.visibility as StudentProfile["visibility"]) ?? "campus",
     openToCollab: Boolean(p.open_to_collab),
     skills: Array.isArray(p.skills) ? p.skills : [],
+    education: normalizeEducationEntries(p.education),
   };
 
   // Fetch projects (owned OR member of), certificates, peer follows, and organization memberships

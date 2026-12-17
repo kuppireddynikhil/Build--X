@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
+import { normalizeEducationEntries } from "@/lib/profile-details";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
@@ -155,7 +156,7 @@ export async function GET() {
     visibility: (p.visibility as StudentProfile["visibility"]) ?? "campus",
     openToCollab: Boolean(p.open_to_collab),
     skills: Array.isArray(p.skills) ? p.skills : [],
-    education: p.education ?? null,
+    education: normalizeEducationEntries(p.education),
   };
 
   const departments: DepartmentOption[] = (departmentsRes.data ?? []).map((d) => ({

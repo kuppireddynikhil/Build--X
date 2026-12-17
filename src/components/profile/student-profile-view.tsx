@@ -12,6 +12,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/misc";
+import {
+  formatEducationBatch,
+  formatEducationScore,
+  formatEducationTitle,
+  normalizeEducationEntries,
+} from "@/lib/profile-details";
 import type {
   DepartmentOption,
   StudentCertificate,
@@ -27,6 +33,7 @@ import {
   FolderKanban,
   GitBranch,
   Globe,
+  GraduationCap,
   Mail,
   Rocket,
   UserCheck,
@@ -74,10 +81,24 @@ export function StudentProfileView({
     ["approved", "published", "featured"].includes(p.status),
   ).length;
   const dept = departments.find((d) => d.code === profile.departmentCode);
+  const educations = normalizeEducationEntries(profile.education);
+
+  const branchDisplay = dept
+    ? `${dept.code} (${dept.name})`
+    : profile.departmentCode
+      ? profile.departmentCode
+      : "";
+
+  const yearDisplay = [
+    profile.studyYear ? `Year ${profile.studyYear}` : null,
+    profile.graduationYear ? `Class of ${profile.graduationYear}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="grid w-full gap-6">
-      {/* LinkedIn / Instagram-style Full-Width Profile Header Card */}
+      {/* 1. User Details Header Card */}
       <Card className="overflow-hidden">
         <div className="relative h-32 bg-gradient-to-r from-[var(--hero-from)] via-[var(--hero-via)] to-[var(--hero-to)] sm:h-40">
           <div className="absolute top-4 right-4 flex items-center gap-2">
@@ -118,7 +139,6 @@ export function StudentProfileView({
         </div>
 
         <CardContent className="grid gap-5 px-6 pb-6">
-          {/* Avatar overlapping the banner, with user details stacked cleanly below */}
           <div className="-mt-14 flex flex-wrap items-end justify-between gap-4 sm:-mt-16">
             <Avatar className="border-card bg-card size-24 border-4 shadow-md sm:size-28">
               {profile.avatarUrl ? (
@@ -142,48 +162,52 @@ export function StudentProfileView({
           </div>
 
           <div className="grid gap-3">
+            {/* First: Only username / student name */}
             <div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{profile.fullName}</h1>
-              <p className="text-muted-foreground mt-0.5 text-sm">
-                @{profile.handle}
-                {dept
-                  ? ` · ${dept.code} — ${dept.name}`
-                  : profile.departmentCode
-                    ? ` · ${profile.departmentCode}`
-                    : ""}
-                {profile.studyYear ? ` · Year ${profile.studyYear}` : ""}
-                {profile.graduationYear ? ` · Class of ${profile.graduationYear}` : ""}
-              </p>
+              <p className="text-muted-foreground mt-0.5 text-sm">@{profile.handle}</p>
             </div>
 
+            {/* Bio placed directly between student name and details below */}
             {profile.bio ? (
               <p className="max-w-3xl text-sm leading-relaxed">{profile.bio}</p>
             ) : null}
 
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-              {profile.email ? (
-                <a
-                  href={`mailto:${profile.email}`}
-                  className="hover:text-foreground inline-flex items-center gap-1.5"
-                >
-                  <Mail className="size-3.5" aria-hidden />
-                  {profile.email}
-                </a>
-              ) : null}
-              {profile.rollNumber ? (
-                <span>
-                  Roll No: <span className="text-foreground font-mono">{profile.rollNumber}</span>
-                </span>
-              ) : null}
-              {profile.rollNumber ? (
-                <span>
-                  Student Tag:{" "}
-                  <span className="text-foreground font-semibold">
-                    {formatStudentTag(profile.fullName, profile.rollNumber)}
-                  </span>
-                </span>
-              ) : null}
-            </div>
+            {/* Branch */}
+            {branchDisplay ? (
+              <p className="text-foreground text-sm font-medium">{branchDisplay}</p>
+            ) : null}
+
+            {/* Year */}
+            {yearDisplay ? (
+              <p className="text-muted-foreground text-sm">{yearDisplay}</p>
+            ) : null}
+
+            {/* Education Details summary entered by student (SSC, Inter, BTech) */}
+            {educations.length > 0 ? (
+              <div className="grid gap-1.5 pt-1">
+                <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+                  Education
+                </p>
+                <ul className="grid gap-1.5 text-sm">
+                  {educations.map((edu) => {
+                    const scoreText = formatEducationScore(edu);
+                    return (
+                      <li key={edu.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-semibold">
+                          {edu.level}
+                        </Badge>
+                        <span className="font-medium">{formatEducationTitle(edu)}</span>
+                        <span className="text-muted-foreground text-xs">
+                          · {formatEducationBatch(edu)}
+                          {scoreText ? ` · ${scoreText}` : ""}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
 
             {organizations.length > 0 ? (
               <div className="grid gap-1.5 pt-1">
@@ -206,6 +230,7 @@ export function StudentProfileView({
               </div>
             ) : null}
 
+            {/* Skills selected by user */}
             {profile.skills.length ? (
               <div className="grid gap-1.5 pt-1">
                 <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
@@ -221,8 +246,39 @@ export function StudentProfileView({
               </div>
             ) : null}
 
-            {(profile.githubUrl || profile.linkedinUrl || profile.portfolioUrl || (!isOwnProfile && profile.email)) ? (
-              <div className="flex flex-wrap gap-2 pt-2">
+            {/* Last of student descriptions: Email, Roll Number, Student ID */}
+            {(profile.email || profile.rollNumber) ? (
+              <div className="text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-3 text-xs">
+                {profile.email ? (
+                  <a
+                    href={`mailto:${profile.email}`}
+                    className="hover:text-foreground inline-flex items-center gap-1.5"
+                  >
+                    <Mail className="size-3.5" aria-hidden />
+                    {profile.email}
+                  </a>
+                ) : null}
+                {profile.rollNumber ? (
+                  <span>
+                    Roll No: <span className="text-foreground font-mono">{profile.rollNumber}</span>
+                  </span>
+                ) : null}
+                {profile.rollNumber ? (
+                  <span>
+                    Student ID:{" "}
+                    <span className="text-foreground font-semibold">
+                      {formatStudentTag(profile.fullName, profile.rollNumber)}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
+            {(profile.githubUrl ||
+              profile.linkedinUrl ||
+              profile.portfolioUrl ||
+              (!isOwnProfile && profile.email)) ? (
+              <div className="flex flex-wrap gap-2 pt-1">
                 {!isOwnProfile && profile.email ? (
                   <Button asChild size="sm" variant="outline">
                     <a href={`mailto:${profile.email}`}>
@@ -257,7 +313,7 @@ export function StudentProfileView({
         </CardContent>
       </Card>
 
-      {/* Full-Width Metrics Row */}
+      {/* 2. Metrics Row: Projects, Verified Projects, Networking, Certificates */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard label="Total Projects" value={projects.length} icon={FolderKanban} />
         <StatCard label="Verified / Published" value={publishedCount} icon={Rocket} />
@@ -269,8 +325,63 @@ export function StudentProfileView({
         />
         <StatCard label="Certificates" value={certificates.length} icon={Award} />
       </div>
-
-      {/* Recent Projects — One Complete Full-Width Row */}
+      {/* 3. Education Details — Stacked line-by-line below Certificates */}
+      <Card className="w-full">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GraduationCap className="text-primary size-4" aria-hidden />
+              Education Details
+            </CardTitle>
+          </div>
+          <CardDescription>Academic qualifications and grades</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {educations.length === 0 ? (
+            <p className="text-muted-foreground py-2 text-sm">
+              {isOwnProfile ? (
+                <>
+                  No education details added yet.{" "}
+                  <Link
+                    href="/settings/profile"
+                    className="text-accent-brand font-medium hover:underline"
+                  >
+                    Add your education details
+                  </Link>
+                  .
+                </>
+              ) : (
+                "No education details shared yet."
+              )}
+            </p>
+          ) : (
+            <div className="divide-y">
+              {educations.map((edu) => {
+                const scoreText = formatEducationScore(edu);
+                return (
+                  <div key={edu.id} className="grid gap-1 py-3.5 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-foreground text-sm font-semibold">
+                        {formatEducationTitle(edu)}
+                      </p>
+                      <Badge variant="outline" className="text-[11px] font-semibold">
+                        {edu.level}
+                      </Badge>
+                    </div>
+                    <p className="text-muted-foreground text-sm">
+                      {edu.startYear ? `Batch: ${formatEducationBatch(edu)}` : formatEducationBatch(edu)}
+                    </p>
+                    {scoreText ? (
+                      <p className="text-foreground text-sm font-medium">{scoreText}</p>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      {/* 4. Recent Projects */}
       <Card className="w-full">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
@@ -329,7 +440,7 @@ export function StudentProfileView({
         </CardContent>
       </Card>
 
-      {/* Certificates — Full-Width Row Below Recent Projects */}
+      {/* 5. Certificates */}
       <Card className="w-full">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
@@ -382,6 +493,8 @@ export function StudentProfileView({
           )}
         </CardContent>
       </Card>
+
+
     </div>
   );
 }

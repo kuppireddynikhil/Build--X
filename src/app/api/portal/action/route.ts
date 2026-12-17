@@ -3,12 +3,9 @@ import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { deleteProjectMediaFromR2 } from "@/lib/storage/r2";
 import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
-<<<<<<< HEAD
-import { createServerSupabaseClient } from "@/lib/supabase/server";
-import type { Education } from "@/lib/types";
-=======
+import { normalizeEducationEntries, validateEducationEntries } from "@/lib/profile-details";
+import type { EducationEntry } from "@/lib/types";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
->>>>>>> 14af61344cdbd57cf9aef2effb1d6df873c23f54
 import { isProjectEditableStatus, slugify } from "@/lib/utils";
 
 type RequestedTeamMember = {
@@ -169,45 +166,45 @@ async function syncProjectTeamMembers({
 
 type ActionBody =
   | {
-      action: "updateProfile";
-      patch: {
-        fullName?: string;
-        handle?: string;
-        rollNumber?: string;
-        departmentCode?: string;
-        bio?: string;
-        avatarUrl?: string | null;
-        githubUrl?: string;
-        linkedinUrl?: string;
-        portfolioUrl?: string;
-        visibility?: "public" | "campus" | "private";
-        openToCollab?: boolean;
-        skills?: string[];
-        education?: Education | null;
-      };
-    }
+    action: "updateProfile";
+    patch: {
+      fullName?: string;
+      handle?: string;
+      rollNumber?: string;
+      departmentCode?: string;
+      bio?: string;
+      avatarUrl?: string | null;
+      githubUrl?: string;
+      linkedinUrl?: string;
+      portfolioUrl?: string;
+      visibility?: "public" | "campus" | "private";
+      openToCollab?: boolean;
+      skills?: string[];
+      education?: EducationEntry[] | EducationEntry | null;
+    };
+  }
   | {
-      action: "saveProject";
-      intent: "draft" | "submit";
-      existingId?: string;
-      input: {
-        title: string;
-        departmentCode: string;
-        categorySlug: string;
-        tagline: string;
-        problem: string;
-        solution: string;
-        impact?: string;
-        kind: "solo" | "team";
-        techs: string[];
-        teamMembers?: RequestedTeamMember[];
-        repoUrl?: string;
-        demoUrl?: string;
-        videoUrl?: string;
-        coverUrl?: string;
-        images?: { url: string; alt: string | null }[];
-      };
-    }
+    action: "saveProject";
+    intent: "draft" | "submit";
+    existingId?: string;
+    input: {
+      title: string;
+      departmentCode: string;
+      categorySlug: string;
+      tagline: string;
+      problem: string;
+      solution: string;
+      impact?: string;
+      kind: "solo" | "team";
+      techs: string[];
+      teamMembers?: RequestedTeamMember[];
+      repoUrl?: string;
+      demoUrl?: string;
+      videoUrl?: string;
+      coverUrl?: string;
+      images?: { url: string; alt: string | null }[];
+    };
+  }
   | { action: "submitProject"; projectId: string }
   | { action: "deleteProject"; projectId: string }
   | { action: "toggleUpvote"; projectId: string }
@@ -218,33 +215,33 @@ type ActionBody =
   | { action: "toggleFollowPeer"; targetUserId: string }
   | { action: "createTeam"; name: string; departmentCode: string; description: string }
   | {
-      action: "sendTeamInvite";
-      teamId: string;
-      projectId?: string | null;
-      email: string;
-      inviteeName?: string;
-      roleLabel?: string;
-    }
+    action: "sendTeamInvite";
+    teamId: string;
+    projectId?: string | null;
+    email: string;
+    inviteeName?: string;
+    roleLabel?: string;
+  }
   | { action: "respondInvite"; inviteId: string; decision: "accept" | "decline" }
   | { action: "revokeInvite"; inviteId: string }
   | {
-      action: "createGuidanceRequest";
-      subject: string;
-      departmentCode: string;
-      projectId?: string | null;
-      abstract: string;
-      contactPhone?: string;
-      repoUrl?: string;
-    }
+    action: "createGuidanceRequest";
+    subject: string;
+    departmentCode: string;
+    projectId?: string | null;
+    abstract: string;
+    contactPhone?: string;
+    repoUrl?: string;
+  }
   | { action: "registerEvent"; eventId: string }
   | { action: "cancelEventRegistration"; eventId: string }
   | { action: "markNotificationRead"; id: string }
   | { action: "markAllNotificationsRead" }
   | {
-      action: "updateNotificationPref";
-      eventType: string;
-      patch: { inApp?: boolean; email?: boolean; digest?: boolean };
-    }
+    action: "updateNotificationPref";
+    eventType: string;
+    patch: { inApp?: boolean; email?: boolean; digest?: boolean };
+  }
   | { action: "createSupportMessage"; name: string; email: string; role: string; message: string };
 
 export async function POST(request: Request) {
@@ -287,19 +284,14 @@ export async function POST(request: Request) {
     case "updateProfile": {
       const p = payload.patch;
       const updateRow: Record<string, unknown> = { updated_at: new Date().toISOString() };
-      if (p.education !== undefined && p.education !== null) {
-        const latestAllowedYear = new Date().getFullYear() + 10;
-        if (
-          typeof p.education.institutionName !== "string" ||
-          !p.education.institutionName.trim() ||
-          !Number.isInteger(p.education.passOutYear) ||
-          p.education.passOutYear < 1900 ||
-          p.education.passOutYear > latestAllowedYear ||
-          !Number.isFinite(p.education.cgpa) ||
-          p.education.cgpa < 0 ||
-          p.education.cgpa > 10
-        ) {
-          return NextResponse.json({ ok: false, error: "Invalid education details." }, { status: 400 });
+      let normalizedEducation: EducationEntry[] | null | undefined;
+      if (p.education !== undefined) {
+        normalizedEducation = p.education === null ? null : normalizeEducationEntries(p.education);
+        if (normalizedEducation && normalizedEducation.length > 0) {
+          const validationError = validateEducationEntries(normalizedEducation);
+          if (validationError) {
+            return NextResponse.json({ ok: false, error: validationError }, { status: 400 });
+          }
         }
       }
       if (p.fullName !== undefined) updateRow.full_name = p.fullName;
@@ -314,11 +306,23 @@ export async function POST(request: Request) {
       if (p.visibility !== undefined) updateRow.visibility = p.visibility;
       if (p.openToCollab !== undefined) updateRow.open_to_collab = p.openToCollab;
       if (p.skills !== undefined) updateRow.skills = p.skills;
-      if (p.education !== undefined) updateRow.education = p.education;
+      if (normalizedEducation !== undefined) {
+        updateRow.education = normalizedEducation && normalizedEducation.length > 0 ? normalizedEducation : null;
+      }
 
-      const { error } = await supabase.from("profiles").update(updateRow).eq("id", user.id);
+      let { error } = await supabase.from("profiles").update(updateRow).eq("id", user.id);
+      if (error && error.message?.toLowerCase().includes("education")) {
+        // Fallback when profiles.education column migration has not been applied on the remote DB yet
+        const fallbackRow = { ...updateRow };
+        delete fallbackRow.education;
+        const retry = await supabase.from("profiles").update(fallbackRow).eq("id", user.id);
+        error = retry.error;
+        if (!error) {
+          return NextResponse.json({ ok: true, educationPersistedToDb: false });
+        }
+      }
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, educationPersistedToDb: true });
     }
 
     case "saveProject": {
@@ -329,9 +333,9 @@ export async function POST(request: Request) {
       const normalizedImages =
         Array.isArray(inp.images) && inp.images.length > 0
           ? inp.images
-              .filter((img) => img && typeof img.url === "string" && img.url.trim().length > 0)
-              .slice(0, 4)
-              .map((img) => ({ url: img.url.trim(), alt: img.alt ?? inp.title }))
+            .filter((img) => img && typeof img.url === "string" && img.url.trim().length > 0)
+            .slice(0, 4)
+            .map((img) => ({ url: img.url.trim(), alt: img.alt ?? inp.title }))
           : [{ url: cover, alt: inp.title }];
       const tags = inp.categorySlug
         ? [{ name: inp.categorySlug.toUpperCase(), slug: inp.categorySlug, kind: "category" }]
@@ -543,8 +547,8 @@ export async function POST(request: Request) {
 
       const galleryUrls = Array.isArray(existingProj.images)
         ? existingProj.images
-            .map((img: { url?: unknown }) => (typeof img?.url === "string" ? img.url : null))
-            .filter((u: string | null): u is string => Boolean(u))
+          .map((img: { url?: unknown }) => (typeof img?.url === "string" ? img.url : null))
+          .filter((u: string | null): u is string => Boolean(u))
         : [];
       const allMediaUrls = [existingProj.cover_url, ...galleryUrls];
 

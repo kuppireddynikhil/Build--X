@@ -9,6 +9,7 @@ import {
   TECH_STACKS,
 } from "./portal-constants";
 import { createBrowserSupabaseClient } from "./supabase/client";
+import { loadEducations, normalizeEducationEntries, saveEducations } from "./profile-details";
 import { validateReplyMessage, type CooldownStatus, type CreateTicketFormInput } from "./support-validation";
 import type {
   CampusEvent,
@@ -182,7 +183,7 @@ type StudentStoreActions = {
     eventType: string,
     patch: Partial<Pick<NotificationPreferenceItem, "inApp" | "email" | "digest">>,
   ) => void;
-  updateProfile: (patch: Partial<StudentProfile>) => void;
+  updateProfile: (patch: Partial<StudentProfile>) => Promise<{ ok: boolean; error?: string }>;
   addOrganizationNotification: (input: {
     title: string;
     body: string;
@@ -268,13 +269,23 @@ async function fetchPortalMeAndCommit() {
       return;
     }
 
+    const dbEducation = normalizeEducationEntries(data.viewer.education);
+    const mergedEducation =
+      dbEducation.length > 0 ? dbEducation : loadEducations(data.viewer.id);
+    if (dbEducation.length > 0) {
+      saveEducations(data.viewer.id, dbEducation);
+    }
+
     commitState((prev) => ({
       ...prev,
       authMode: "supabase",
       authLoading: false,
       signedOut: false,
       explicitlyLoggedOut: false,
-      viewer: data.viewer!,
+      viewer: {
+        ...data.viewer!,
+        education: mergedEducation,
+      },
       departments: data.departments ?? [],
       projects: data.projects ?? [],
       savedProjectIds: data.savedProjectIds ?? [],
@@ -809,12 +820,34 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         syncSupabaseAction({ action: "updateNotificationPref", eventType, patch });
       },
 
-      updateProfile(patch) {
+      async updateProfile(patch) {
         commitState((prev) => ({
           ...prev,
           viewer: { ...prev.viewer, ...patch },
         }));
-        syncSupabaseAction({ action: "updateProfile", patch });
+
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: true };
+        }
+
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "updateProfile", patch }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string; educationPersistedToDb?: boolean }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to save profile." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: "Network error while saving profile." };
+        }
       },
 
       addOrganizationNotification({ title, body, href }) {

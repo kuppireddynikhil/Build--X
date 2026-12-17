@@ -24,11 +24,25 @@ export type TagOption = {
   kind: "category" | "domain" | "award";
 };
 
-export type Education = {
+export type EducationLevel = "SSC" | "Inter" | "BTech";
+
+export type EducationEntry = {
+  id: string;
+  level: EducationLevel;
+  institutionName: string;
+  startYear?: number | null;
+  endYear: number;
+  percentage?: number | null;
+  cgpa?: number | null;
+};
+
+export type LegacyEducation = {
   institutionName: string;
   passOutYear: number;
   cgpa: number;
 };
+
+export type Education = EducationEntry;
 
 export type Skill = {
   id: string;
@@ -59,7 +73,7 @@ export type StudentProfile = {
   visibility: "public" | "campus" | "private";
   openToCollab: boolean;
   skills: string[];
-  education?: Education | null;
+  education?: EducationEntry[] | null;
 };
 
 export type ProjectMemberItem = {

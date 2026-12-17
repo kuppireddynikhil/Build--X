@@ -15,18 +15,125 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
-import { addSkillName, loadEducation, removeEducation, saveEducation } from "@/lib/profile-details";
+import {
+  addSkillName,
+  formatEducationBatch,
+  formatEducationScore,
+  formatEducationTitle,
+  loadEducations,
+  normalizeEducationEntries,
+  removeEducation,
+  saveEducations,
+  validateEducationEntries,
+} from "@/lib/profile-details";
 import { uploadImageFile } from "@/lib/storage/client-upload";
 import { useStudentStore } from "@/lib/student-store";
-import type { Education } from "@/lib/types";
+import type { EducationEntry, EducationLevel } from "@/lib/types";
 import { initials } from "@/lib/utils";
-import { KeyRound, Loader2, Lock, Save, Upload, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  GraduationCap,
+  KeyRound,
+  Loader2,
+  Lock,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { useMemo, useState } from "react";
 
 const selectClass =
   "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
 
-export default function EditProfilePage() {
+const OTHER_SKILL_VALUE = "__other__";
+
+type EducationDraft = {
+  id: string;
+  level: EducationLevel;
+  institutionName: string;
+  startYear: string;
+  endYear: string;
+  percentage: string;
+  cgpa: string;
+};
+
+function createEmptyDraft(level: EducationLevel = "SSC"): EducationDraft {
+  return {
+    id: `edu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    level,
+    institutionName: "",
+    startYear: "",
+    endYear: "",
+    percentage: "",
+    cgpa: "",
+  };
+}
+
+function draftFromEntry(entry: EducationEntry): EducationDraft {
+  return {
+    id: entry.id,
+    level: entry.level,
+    institutionName: entry.institutionName,
+    startYear: entry.startYear ? String(entry.startYear) : "",
+    endYear: entry.endYear ? String(entry.endYear) : "",
+    percentage:
+      entry.percentage !== null && entry.percentage !== undefined ? String(entry.percentage) : "",
+    cgpa: entry.cgpa !== null && entry.cgpa !== undefined ? String(entry.cgpa) : "",
+  };
+}
+
+function draftHasAnyInput(draft: EducationDraft): boolean {
+  return (
+    draft.institutionName.trim() !== "" ||
+    draft.startYear.trim() !== "" ||
+    draft.endYear.trim() !== "" ||
+    draft.percentage.trim() !== "" ||
+    draft.cgpa.trim() !== ""
+  );
+}
+
+function parseDraftToEntry(draft: EducationDraft): { entry?: EducationEntry; error?: string } {
+  const endYearNum = Number(draft.endYear);
+  const startYearNum = draft.startYear ? Number(draft.startYear) : null;
+  const pctNum = draft.percentage.trim() !== "" ? Number(draft.percentage) : null;
+  const cgpaNum = draft.cgpa.trim() !== "" ? Number(draft.cgpa) : null;
+
+  if (!draft.endYear.trim() || !Number.isInteger(endYearNum)) {
+    return {
+      error:
+        draft.level === "SSC"
+          ? "Select SSC passout year."
+          : draft.level === "Inter"
+            ? "Select Inter end year."
+            : "Select BTech graduation / passout year.",
+    };
+  }
+
+  const candidate: EducationEntry = {
+    id: draft.id,
+    level: draft.level,
+    institutionName: draft.institutionName.trim(),
+    startYear:
+      draft.level === "SSC" ? null : startYearNum !== null && Number.isInteger(startYearNum) ? startYearNum : null,
+    endYear: endYearNum,
+    percentage: draft.level === "BTech" ? null : pctNum,
+    cgpa: draft.level === "BTech" ? cgpaNum : null,
+  };
+
+  const err = validateEducationEntries([candidate]);
+  if (err) return { error: err };
+  return { entry: candidate };
+}
+
+function nextDefaultLevel(existing: EducationEntry[]): EducationLevel {
+  if (!existing.some((e) => e.level === "SSC")) return "SSC";
+  if (!existing.some((e) => e.level === "Inter")) return "Inter";
+  return "BTech";
+}
+
+function EditProfileForm() {
   const { state, taxonomy, actions } = useStudentStore();
   const viewer = state.viewer;
 
@@ -37,20 +144,44 @@ export default function EditProfilePage() {
   const [bio, setBio] = useState(viewer.bio);
   const [avatarUrl, setAvatarUrl] = useState(viewer.avatarUrl ?? "");
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [githubUrl, setGithubUrl] = useState(viewer.githubUrl);
   const [linkedinUrl, setLinkedinUrl] = useState(viewer.linkedinUrl);
   const [portfolioUrl, setPortfolioUrl] = useState(viewer.portfolioUrl);
   const [visibility, setVisibility] = useState(viewer.visibility);
   const [openToCollab, setOpenToCollab] = useState(viewer.openToCollab);
   const [selectedSkills, setSelectedSkills] = useState<string[]>(viewer.skills);
+
+  // Skills dropdown: 'Other' sits at the top and reveals custom input only when selected
+  const [skillDropdownValue, setSkillDropdownValue] = useState("");
   const [newSkillName, setNewSkillName] = useState("");
-  const [institutionName, setInstitutionName] = useState(viewer.education?.institutionName ?? "");
-  const [passOutYear, setPassOutYear] = useState(viewer.education?.passOutYear.toString() ?? "");
-  const [cgpa, setCgpa] = useState(viewer.education?.cgpa.toString() ?? "");
+
+  // Structured Education Details
+  const initialEducations = useMemo(() => {
+    const fromViewer = normalizeEducationEntries(viewer.education);
+    return fromViewer.length > 0 ? fromViewer : loadEducations(viewer.id);
+  }, [viewer.id, viewer.education]);
+  const [educations, setEducations] = useState<EducationEntry[]>(initialEducations);
+  const [activeDraft, setActiveDraft] = useState<EducationDraft | null>(
+    initialEducations.length === 0 ? createEmptyDraft("SSC") : null,
+  );
 
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+
+  const currentYear = new Date().getFullYear();
+  const startYearOptions = useMemo(() => {
+    const years: number[] = [];
+    for (let y = currentYear; y >= 1980; y--) years.push(y);
+    return years;
+  }, [currentYear]);
+
+  const endYearOptions = useMemo(() => {
+    const years: number[] = [];
+    for (let y = currentYear + 6; y >= 1980; y--) years.push(y);
+    return years;
+  }, [currentYear]);
 
   const remainingSkills = taxonomy.profileSkills.filter(
     (skill) =>
@@ -59,29 +190,7 @@ export default function EditProfilePage() {
       ),
   );
 
-  useEffect(() => {
-    if (!viewer.id) return;
-    let active = true;
-    const studentId = viewer.id;
-    void Promise.resolve()
-      .then(() => viewer.education ?? loadEducation(studentId))
-      .then((savedEducation) => {
-        if (!active || !savedEducation) return;
-        setInstitutionName(savedEducation.institutionName);
-        setPassOutYear(savedEducation.passOutYear.toString());
-        setCgpa(savedEducation.cgpa.toString());
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        console.error("Unable to load saved education details.", error);
-        toast.error("Unable to load saved education details.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [viewer.id, viewer.education]);
-
-  const handleAddSkill = () => {
+  const handleAddCustomSkill = () => {
     const result = addSkillName(selectedSkills, newSkillName);
     if (result.error === "empty") {
       toast.error("Enter a skill name.");
@@ -93,6 +202,24 @@ export default function EditProfilePage() {
     }
     setSelectedSkills(result.skills);
     setNewSkillName("");
+    setSkillDropdownValue("");
+  };
+
+  const handleCommitEducationDraft = () => {
+    if (!activeDraft) return;
+    const { entry, error } = parseDraftToEntry(activeDraft);
+    if (error || !entry) {
+      toast.error(error ?? "Please complete the education details.");
+      return;
+    }
+    setEducations((prev) => {
+      const existsIdx = prev.findIndex((item) => item.id === entry.id);
+      if (existsIdx >= 0) {
+        return prev.map((item, idx) => (idx === existsIdx ? entry : item));
+      }
+      return [...prev, entry];
+    });
+    setActiveDraft(null);
   };
 
   const handleAvatarUpload = async (file: File | undefined) => {
@@ -116,7 +243,7 @@ export default function EditProfilePage() {
   };
 
   return (
-    <div className="grid max-w-4xl gap-6">
+    <div className="mx-auto grid w-full max-w-4xl gap-6">
       <PageHeader
         title="Edit Profile"
         description="Manage your Build-X profile, skills, education, social links, and password."
@@ -124,81 +251,71 @@ export default function EditProfilePage() {
       />
 
       <form
-        className="grid gap-6"
-        onSubmit={(e) => {
+        className="grid w-full gap-6"
+        onSubmit={async (e) => {
           e.preventDefault();
           if (!fullName.trim() || !handle.trim()) {
             toast.error("Full name and username are required.");
             return;
           }
-          const hasEducationInput =
-            institutionName.trim() !== "" || passOutYear.trim() !== "" || cgpa.trim() !== "";
-          let education: Education | null = null;
-          if (hasEducationInput) {
-            const trimmedInstitution = institutionName.trim();
-            const parsedYear = Number(passOutYear);
-            const parsedCgpa = Number(cgpa);
-            const latestAllowedYear = new Date().getFullYear() + 10;
 
-            if (!trimmedInstitution) {
-              toast.error("Enter your school or institution name.");
+          let finalEducations = [...educations];
+          if (activeDraft && draftHasAnyInput(activeDraft)) {
+            const { entry, error } = parseDraftToEntry(activeDraft);
+            if (error || !entry) {
+              toast.error(error ?? "Please complete or cancel the open education entry.");
               return;
             }
-            if (!passOutYear.trim()) {
-              toast.error("Enter your pass out year.");
-              return;
+            const existsIdx = finalEducations.findIndex((item) => item.id === entry.id);
+            if (existsIdx >= 0) {
+              finalEducations = finalEducations.map((item, idx) =>
+                idx === existsIdx ? entry : item,
+              );
+            } else {
+              finalEducations = [...finalEducations, entry];
             }
-            if (
-              !Number.isInteger(parsedYear) ||
-              parsedYear < 1900 ||
-              parsedYear > latestAllowedYear
-            ) {
-              toast.error(`Enter a valid pass out year between 1900 and ${latestAllowedYear}.`);
-              return;
-            }
-            if (!cgpa.trim()) {
-              toast.error("Enter your CGPA.");
-              return;
-            }
-            if (!Number.isFinite(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10) {
-              toast.error("Enter a valid CGPA between 0 and 10.");
-              return;
-            }
-            education = {
-              institutionName: trimmedInstitution,
-              passOutYear: parsedYear,
-              cgpa: parsedCgpa,
-            };
           }
 
-          try {
-            if (education) {
-              saveEducation(viewer.id, education);
-            } else {
-              removeEducation(viewer.id);
-            }
-          } catch (error) {
-            console.error("Unable to save education details.", error);
-            toast.error("Unable to save education details. Please try again.");
+          const validationErr = validateEducationEntries(finalEducations);
+          if (validationErr) {
+            toast.error(validationErr);
             return;
           }
 
-          actions.updateProfile({
-            fullName: fullName.trim(),
-            handle: handle.trim().toLowerCase(),
-            rollNumber: rollNumber.trim(),
-            departmentCode,
-            bio: bio.trim(),
-            avatarUrl: avatarUrl || null,
-            githubUrl: githubUrl.trim(),
-            linkedinUrl: linkedinUrl.trim(),
-            portfolioUrl: portfolioUrl.trim(),
-            visibility,
-            openToCollab,
-            skills: selectedSkills,
-            education,
-          });
-          toast.success("Profile changes saved.");
+          setSavingProfile(true);
+          try {
+            if (finalEducations.length > 0) {
+              saveEducations(viewer.id, finalEducations);
+            } else {
+              removeEducation(viewer.id);
+            }
+            setEducations(finalEducations);
+            setActiveDraft(null);
+
+            const res = await actions.updateProfile({
+              fullName: fullName.trim(),
+              handle: handle.trim().toLowerCase(),
+              rollNumber: rollNumber.trim(),
+              departmentCode,
+              bio: bio.trim(),
+              avatarUrl: avatarUrl || null,
+              githubUrl: githubUrl.trim(),
+              linkedinUrl: linkedinUrl.trim(),
+              portfolioUrl: portfolioUrl.trim(),
+              visibility,
+              openToCollab,
+              skills: selectedSkills,
+              education: finalEducations,
+            });
+
+            if (!res.ok) {
+              toast.error(res.error ?? "Unable to save profile changes.");
+              return;
+            }
+            toast.success("Profile changes saved.");
+          } finally {
+            setSavingProfile(false);
+          }
         }}
       >
         <Card>
@@ -301,6 +418,7 @@ export default function EditProfilePage() {
               />
             </FormField>
 
+            {/* Skills Dropdown with 'Other' at the top */}
             <div className="grid gap-2">
               <label htmlFor="ep-skill-select" className="text-sm font-medium">
                 Skills
@@ -308,20 +426,28 @@ export default function EditProfilePage() {
               <select
                 id="ep-skill-select"
                 className={selectClass}
-                value=""
+                value={skillDropdownValue}
                 onChange={(e) => {
                   const val = e.target.value;
-                  if (val) {
-                    const result = addSkillName(selectedSkills, val);
-                    if (result.error === "duplicate") {
-                      toast.error("That skill is already in your profile.");
-                    } else if (!result.error) {
-                      setSelectedSkills(result.skills);
-                    }
+                  if (!val) {
+                    setSkillDropdownValue("");
+                    return;
                   }
+                  if (val === OTHER_SKILL_VALUE) {
+                    setSkillDropdownValue(OTHER_SKILL_VALUE);
+                    return;
+                  }
+                  const result = addSkillName(selectedSkills, val);
+                  if (result.error === "duplicate") {
+                    toast.error("That skill is already in your profile.");
+                  } else if (!result.error) {
+                    setSelectedSkills(result.skills);
+                  }
+                  setSkillDropdownValue("");
                 }}
               >
-                <option value="">Select a skill to add…</option>
+                <option value="">Select a skill…</option>
+                <option value={OTHER_SKILL_VALUE}>Other</option>
                 {remainingSkills.map((sk) => (
                   <option key={sk} value={sk}>
                     {sk}
@@ -329,28 +455,37 @@ export default function EditProfilePage() {
                 ))}
               </select>
 
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  aria-label="Custom skill"
-                  placeholder="Add another skill"
-                  maxLength={80}
-                  value={newSkillName}
-                  onChange={(e) => setNewSkillName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddSkill();
-                    }
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleAddSkill}
-                >
-                  Add Skill
-                </Button>
-              </div>
+              {skillDropdownValue === OTHER_SKILL_VALUE ? (
+                <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                  <Input
+                    aria-label="Custom skill"
+                    placeholder="Enter custom skill"
+                    maxLength={80}
+                    autoFocus
+                    value={newSkillName}
+                    onChange={(e) => setNewSkillName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomSkill();
+                      }
+                    }}
+                  />
+                  <Button type="button" variant="outline" onClick={handleAddCustomSkill}>
+                    Add Skill
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setSkillDropdownValue("");
+                      setNewSkillName("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
 
               {selectedSkills.length ? (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -373,45 +508,334 @@ export default function EditProfilePage() {
               ) : null}
             </div>
 
+            {/* Structured Education Details (SSC / Inter / BTech + incremental '+ Add Education Detail') */}
             <div className="grid gap-4 border-t pt-5">
-              <div>
-                <h3 className="text-sm font-semibold">Education Details</h3>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Add your institution, pass out year, and CGPA.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold">Education Details</h3>
+                  <p className="text-muted-foreground mt-0.5 text-xs">
+                    Add your SSC (School), Inter, or BTech details.
+                  </p>
+                </div>
               </div>
-              <FormField label="School / Institution Name" htmlFor="ep-institution">
-                <Input
-                  id="ep-institution"
-                  autoComplete="organization"
-                  maxLength={160}
-                  value={institutionName}
-                  onChange={(e) => setInstitutionName(e.target.value)}
-                />
-              </FormField>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField label="Pass Out Year" htmlFor="ep-pass-out-year">
-                  <Input
-                    id="ep-pass-out-year"
-                    type="number"
-                    min={1900}
-                    max={new Date().getFullYear() + 10}
-                    value={passOutYear}
-                    onChange={(e) => setPassOutYear(e.target.value)}
-                  />
-                </FormField>
-                <FormField label="CGPA" htmlFor="ep-cgpa">
-                  <Input
-                    id="ep-cgpa"
-                    type="number"
-                    min={0}
-                    max={10}
-                    step="0.01"
-                    value={cgpa}
-                    onChange={(e) => setCgpa(e.target.value)}
-                  />
-                </FormField>
-              </div>
+
+              {educations.length > 0 ? (
+                <ul className="grid gap-2.5">
+                  {educations.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="bg-muted/30 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5"
+                    >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="bg-primary/10 text-primary mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg">
+                          <GraduationCap className="size-4" aria-hidden />
+                        </span>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="outline" className="text-[11px] font-semibold">
+                              {entry.level}
+                            </Badge>
+                            <p className="truncate text-sm font-semibold">
+                              {formatEducationTitle(entry)}
+                            </p>
+                          </div>
+                          <p className="text-muted-foreground text-xs">
+                            {entry.startYear ? `Batch ${formatEducationBatch(entry)}` : formatEducationBatch(entry)}
+                            {formatEducationScore(entry) ? ` · ${formatEducationScore(entry)}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setActiveDraft(draftFromEntry(entry))}
+                        >
+                          <Pencil className="size-3.5" aria-hidden /> Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-danger hover:text-danger"
+                          onClick={() =>
+                            setEducations((prev) => prev.filter((item) => item.id !== entry.id))
+                          }
+                        >
+                          <Trash2 className="size-3.5" aria-hidden /> Remove
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              {activeDraft ? (
+                <div className="bg-muted/20 grid gap-4 rounded-xl border p-4">
+                  <FormField label="Education Level" htmlFor="ep-edu-level" required>
+                    <select
+                      id="ep-edu-level"
+                      className={selectClass}
+                      value={activeDraft.level}
+                      onChange={(e) => {
+                        const nextLevel = e.target.value as EducationLevel;
+                        setActiveDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                level: nextLevel,
+                                startYear: nextLevel === "SSC" ? "" : prev.startYear,
+                                percentage: nextLevel === "BTech" ? "" : prev.percentage,
+                                cgpa: nextLevel === "BTech" ? prev.cgpa : "",
+                              }
+                            : prev,
+                        );
+                      }}
+                    >
+                      <option value="SSC">SSC</option>
+                      <option value="Inter">Inter</option>
+                      <option value="BTech">BTech</option>
+                    </select>
+                  </FormField>
+
+                  {activeDraft.level === "SSC" ? (
+                    <>
+                      <FormField label="School / Institution Name" htmlFor="ep-edu-inst" required>
+                        <Input
+                          id="ep-edu-inst"
+                          autoComplete="organization"
+                          maxLength={160}
+                          placeholder="Enter school or institution name"
+                          value={activeDraft.institutionName}
+                          onChange={(e) =>
+                            setActiveDraft((prev) =>
+                              prev ? { ...prev, institutionName: e.target.value } : prev,
+                            )
+                          }
+                        />
+                      </FormField>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <FormField label="Passout Year" htmlFor="ep-edu-end" required>
+                          <select
+                            id="ep-edu-end"
+                            className={selectClass}
+                            value={activeDraft.endYear}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, endYear: e.target.value } : prev,
+                              )
+                            }
+                          >
+                            <option value="">Select passout year…</option>
+                            {startYearOptions.map((y) => (
+                              <option key={y} value={String(y)}>
+                                {y}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="Percentage (%)" htmlFor="ep-edu-pct" required>
+                          <Input
+                            id="ep-edu-pct"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.01"
+                            placeholder="e.g. 94.5"
+                            value={activeDraft.percentage}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, percentage: e.target.value } : prev,
+                              )
+                            }
+                          />
+                        </FormField>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {activeDraft.level === "Inter" ? (
+                    <>
+                      <FormField label="College / Institution Name (optional)" htmlFor="ep-edu-inst">
+                        <Input
+                          id="ep-edu-inst"
+                          autoComplete="organization"
+                          maxLength={160}
+                          placeholder="Enter intermediate college name"
+                          value={activeDraft.institutionName}
+                          onChange={(e) =>
+                            setActiveDraft((prev) =>
+                              prev ? { ...prev, institutionName: e.target.value } : prev,
+                            )
+                          }
+                        />
+                      </FormField>
+                      <div className="grid gap-4 sm:grid-cols-3">
+                        <FormField label="Batch Start Year" htmlFor="ep-edu-start" required>
+                          <select
+                            id="ep-edu-start"
+                            className={selectClass}
+                            value={activeDraft.startYear}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, startYear: e.target.value } : prev,
+                              )
+                            }
+                          >
+                            <option value="">Start year…</option>
+                            {startYearOptions.map((y) => (
+                              <option key={y} value={String(y)}>
+                                {y}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="End Year" htmlFor="ep-edu-end" required>
+                          <select
+                            id="ep-edu-end"
+                            className={selectClass}
+                            value={activeDraft.endYear}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, endYear: e.target.value } : prev,
+                              )
+                            }
+                          >
+                            <option value="">End year…</option>
+                            {endYearOptions.map((y) => (
+                              <option key={y} value={String(y)}>
+                                {y}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="Percentage (%)" htmlFor="ep-edu-pct" required>
+                          <Input
+                            id="ep-edu-pct"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.01"
+                            placeholder="e.g. 96.2"
+                            value={activeDraft.percentage}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, percentage: e.target.value } : prev,
+                              )
+                            }
+                          />
+                        </FormField>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {activeDraft.level === "BTech" ? (
+                    <>
+                      <FormField label="School / Institution Name" htmlFor="ep-edu-inst" required>
+                        <Input
+                          id="ep-edu-inst"
+                          autoComplete="organization"
+                          maxLength={160}
+                          placeholder="e.g. Sri Venkateswara College of Engineering"
+                          value={activeDraft.institutionName}
+                          onChange={(e) =>
+                            setActiveDraft((prev) =>
+                              prev ? { ...prev, institutionName: e.target.value } : prev,
+                            )
+                          }
+                        />
+                      </FormField>
+                      <div className="grid gap-4 sm:grid-cols-3">
+                        <FormField label="Start Year" htmlFor="ep-edu-start" required>
+                          <select
+                            id="ep-edu-start"
+                            className={selectClass}
+                            value={activeDraft.startYear}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, startYear: e.target.value } : prev,
+                              )
+                            }
+                          >
+                            <option value="">Start year…</option>
+                            {startYearOptions.map((y) => (
+                              <option key={y} value={String(y)}>
+                                {y}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="Graduation / Passout Year" htmlFor="ep-edu-end" required>
+                          <select
+                            id="ep-edu-end"
+                            className={selectClass}
+                            value={activeDraft.endYear}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, endYear: e.target.value } : prev,
+                              )
+                            }
+                          >
+                            <option value="">Passout year…</option>
+                            {endYearOptions.map((y) => (
+                              <option key={y} value={String(y)}>
+                                {y}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="Current CGPA" htmlFor="ep-edu-cgpa" required>
+                          <Input
+                            id="ep-edu-cgpa"
+                            type="number"
+                            min={0}
+                            max={10}
+                            step="0.01"
+                            placeholder="e.g. 8.75"
+                            value={activeDraft.cgpa}
+                            onChange={(e) =>
+                              setActiveDraft((prev) =>
+                                prev ? { ...prev, cgpa: e.target.value } : prev,
+                              )
+                            }
+                          />
+                        </FormField>
+                      </div>
+                    </>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setActiveDraft(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleCommitEducationDraft}
+                    >
+                      Done
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveDraft(createEmptyDraft(nextDefaultLevel(educations)))}
+                  >
+                    <Plus className="size-3.5" aria-hidden /> Add Education Detail
+                  </Button>
+                </div>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
@@ -472,8 +896,13 @@ export default function EditProfilePage() {
             </div>
 
             <div className="flex justify-end border-t pt-4">
-              <Button type="submit">
-                <Save className="size-4" aria-hidden /> Save Profile
+              <Button type="submit" disabled={savingProfile}>
+                {savingProfile ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Save className="size-4" aria-hidden />
+                )}
+                {savingProfile ? "Saving..." : "Save Profile"}
               </Button>
             </div>
           </CardContent>
@@ -481,6 +910,7 @@ export default function EditProfilePage() {
       </form>
 
       <form
+        className="w-full"
         onSubmit={(e) => {
           e.preventDefault();
           if (!currentPw || newPw.length < 8) {
@@ -546,5 +976,14 @@ export default function EditProfilePage() {
         </Card>
       </form>
     </div>
+  );
+}
+
+export default function EditProfilePage() {
+  const { state } = useStudentStore();
+  return (
+    <EditProfileForm
+      key={`${state.viewer.id}-${state.authLoading ? "loading" : "ready"}`}
+    />
   );
 }
