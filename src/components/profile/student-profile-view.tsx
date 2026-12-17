@@ -183,32 +183,6 @@ export function StudentProfileView({
               <p className="text-muted-foreground text-sm">{yearDisplay}</p>
             ) : null}
 
-            {/* Education Details summary entered by student (SSC, Inter, BTech) */}
-            {educations.length > 0 ? (
-              <div className="grid gap-1.5 pt-1">
-                <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-                  Education
-                </p>
-                <ul className="grid gap-1.5 text-sm">
-                  {educations.map((edu) => {
-                    const scoreText = formatEducationScore(edu);
-                    return (
-                      <li key={edu.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-semibold">
-                          {edu.level}
-                        </Badge>
-                        <span className="font-medium">{formatEducationTitle(edu)}</span>
-                        <span className="text-muted-foreground text-xs">
-                          · {formatEducationBatch(edu)}
-                          {scoreText ? ` · ${scoreText}` : ""}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ) : null}
-
             {organizations.length > 0 ? (
               <div className="grid gap-1.5 pt-1">
                 <p className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
