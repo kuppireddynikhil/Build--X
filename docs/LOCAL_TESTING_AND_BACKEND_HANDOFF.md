@@ -19,6 +19,7 @@
      - `supabase/migrations/20261211000001_help_support_phase2.sql`
      - `supabase/migrations/20261211000002_dynamic_portal_tables.sql`
      - `supabase/migrations/20261212000001_organization_event_ongoing.sql`
+     - `supabase/migrations/20261218000001_organization_event_registrations.sql`
 
 4. **Seed Supabase Auth users + Projects, Certificates, Events, Organizations, and Support Tickets**:
    Run the SQL seed files in `supabase/seed/` in your Supabase SQL Editor:
@@ -51,6 +52,8 @@ All test accounts use the password **`BuildX2026`** (seeded directly by `supabas
 ### Organization event status
 
 The additive `20261212000001_organization_event_ongoing.sql` migration expands the existing event status constraint to allow `ongoing`; it does not edit or replace previously applied migrations. Apply it after the existing schema migrations. Events appear in the matching Upcoming, Ongoing, or Completed column based on their `organization_events.status` value. The status is explicit (not inferred from event date/time), so update it as event schedules change. The demo SQL seed includes an ongoing event.
+
+The additive `20261218000001_organization_event_registrations.sql` migration enables authenticated students to register for upcoming organization events. Apply it after the organization event schema migrations.
 
 ---
 

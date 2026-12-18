@@ -152,6 +152,9 @@ export async function GET(
   const p = profileRes.data;
   const targetId = p.id as string;
   const isOwnProfile = targetId === user.id;
+  if (p.visibility === "private" && !isOwnProfile) {
+    return NextResponse.json({ ok: false, error: "This profile is private." }, { status: 404 });
+  }
 
   const profile: StudentProfile = {
     id: targetId,
@@ -168,7 +171,7 @@ export async function GET(
     githubUrl: p.github_url ?? "",
     linkedinUrl: p.linkedin_url ?? "",
     portfolioUrl: p.portfolio_url ?? "",
-    visibility: (p.visibility as StudentProfile["visibility"]) ?? "campus",
+    visibility: p.visibility === "private" ? "private" : "campus",
     openToCollab: Boolean(p.open_to_collab),
     skills: Array.isArray(p.skills) ? p.skills : [],
     education: normalizeEducationEntries(p.education),

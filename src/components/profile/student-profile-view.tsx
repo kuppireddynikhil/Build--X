@@ -155,7 +155,9 @@ export function StudentProfileView({
               ) : null}
               {isOwnProfile ? (
                 <Badge variant="outline" className="capitalize">
-                  {profile.visibility} visibility
+                  {profile.visibility === "private"
+                    ? "Details hidden from other students"
+                    : "Details visible to college students"}
                 </Badge>
               ) : null}
             </div>
