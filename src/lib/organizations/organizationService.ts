@@ -9,11 +9,13 @@ export const ORGANIZATION_API = {
 async function fetchCatalog(): Promise<{
   organizations: Organization[];
   events: OrganizationEvent[];
+  organizationEventRegistrationAvailable: boolean;
 }> {
   const res = await fetch(ORGANIZATION_API.organizations, { cache: "no-store" });
   const data = (await res.json().catch(() => null)) as {
     organizations?: Organization[];
     events?: OrganizationEvent[];
+    organizationEventRegistrationAvailable?: boolean;
     error?: string;
   } | null;
 
@@ -24,10 +26,29 @@ async function fetchCatalog(): Promise<{
   return {
     organizations: Array.isArray(data?.organizations) ? data.organizations : [],
     events: Array.isArray(data?.events) ? data.events : [],
+    organizationEventRegistrationAvailable:
+      data?.organizationEventRegistrationAvailable ?? true,
   };
 }
 
 export const organizationService = {
+  async getEventCatalog(): Promise<{
+    organizations: Organization[];
+    events: OrganizationEvent[];
+    organizationEventRegistrationAvailable: boolean;
+  }> {
+    const { organizations, events, organizationEventRegistrationAvailable } =
+      await fetchCatalog();
+    const approvedOrganizations = organizations.filter(
+      (organization) => organization.status === "approved",
+    );
+    const approvedOrganizationIds = new Set(approvedOrganizations.map(({ id }) => id));
+    return {
+      organizations: approvedOrganizations,
+      events: events.filter((event) => approvedOrganizationIds.has(event.organizationId)),
+      organizationEventRegistrationAvailable,
+    };
+  },
   async getOrganizations(): Promise<Organization[]> {
     const { organizations } = await fetchCatalog();
     return organizations.filter((organization) => organization.status === "approved");

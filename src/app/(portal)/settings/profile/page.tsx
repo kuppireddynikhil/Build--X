@@ -148,7 +148,9 @@ function EditProfileForm() {
   const [githubUrl, setGithubUrl] = useState(viewer.githubUrl);
   const [linkedinUrl, setLinkedinUrl] = useState(viewer.linkedinUrl);
   const [portfolioUrl, setPortfolioUrl] = useState(viewer.portfolioUrl);
-  const [visibility, setVisibility] = useState(viewer.visibility);
+  const [visibility, setVisibility] = useState<"campus" | "private">(
+    viewer.visibility === "private" ? "private" : "campus",
+  );
   const [openToCollab, setOpenToCollab] = useState(viewer.openToCollab);
   const [selectedSkills, setSelectedSkills] = useState<string[]>(viewer.skills);
 
@@ -869,18 +871,15 @@ function EditProfileForm() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Profile Visibility" htmlFor="ep-vis">
+              <FormField label="Details Visibility" htmlFor="ep-vis">
                 <select
                   id="ep-vis"
                   className={selectClass}
                   value={visibility}
-                  onChange={(e) =>
-                    setVisibility(e.target.value as "public" | "campus" | "private")
-                  }
+                  onChange={(e) => setVisibility(e.target.value as "campus" | "private")}
                 >
-                  <option value="campus">Campus only</option>
-                  <option value="public">Public showcase</option>
-                  <option value="private">Private</option>
+                  <option value="campus">Show details to college students</option>
+                  <option value="private">Hide details from other students</option>
                 </select>
               </FormField>
 

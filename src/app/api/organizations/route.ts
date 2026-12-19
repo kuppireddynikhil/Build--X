@@ -54,11 +54,45 @@ export async function GET() {
     );
   }
 
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError) {
+    return NextResponse.json({ error: authError.message }, { status: 500 });
+  }
+  const registrationsRes = user
+    ? await supabase
+        .from("organization_event_registrations")
+        .select("event_id, ticket_code")
+        .eq("user_id", user.id)
+    : { data: [], error: null };
+  const registrationTableMissing =
+    registrationsRes.error?.code === "PGRST205" ||
+    (registrationsRes.error?.message.toLowerCase().includes("organization_event_registrations") &&
+      registrationsRes.error.message.toLowerCase().includes("schema cache"));
+  if (registrationsRes.error && !registrationTableMissing) {
+    return NextResponse.json(
+      {
+        error: registrationsRes.error.message,
+      },
+      { status: 500 },
+    );
+  }
+  const registrationByEvent = new Map(
+    (registrationsRes.data ?? []).map((registration) => [
+      registration.event_id,
+      { status: "registered" as const, ticketCode: registration.ticket_code },
+    ]),
+  );
+  const organizationEventRegistrationAvailable = !registrationTableMissing;
+
   if (!orgRows || orgRows.length === 0) {
     return NextResponse.json({
       source: "supabase",
       organizations: [],
       events: [],
+      organizationEventRegistrationAvailable,
     });
   }
 
@@ -197,11 +231,13 @@ export async function GET() {
     time: ev.event_time,
     venue: ev.venue,
     status: ev.status,
+    myRegistration: registrationByEvent.get(ev.id) ?? null,
   }));
 
   return NextResponse.json({
     source: "supabase",
     organizations,
     events,
+    organizationEventRegistrationAvailable,
   });
 }

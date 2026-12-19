@@ -177,7 +177,7 @@ type ActionBody =
       githubUrl?: string;
       linkedinUrl?: string;
       portfolioUrl?: string;
-      visibility?: "public" | "campus" | "private";
+      visibility?: "campus" | "private";
       openToCollab?: boolean;
       skills?: string[];
       education?: EducationEntry[] | EducationEntry | null;
@@ -235,6 +235,8 @@ type ActionBody =
   }
   | { action: "registerEvent"; eventId: string }
   | { action: "cancelEventRegistration"; eventId: string }
+  | { action: "registerOrganizationEvent"; eventId: string }
+  | { action: "cancelOrganizationEventRegistration"; eventId: string }
   | { action: "markNotificationRead"; id: string }
   | { action: "markAllNotificationsRead" }
   | {
@@ -854,11 +856,70 @@ export async function POST(request: Request) {
     }
 
     case "cancelEventRegistration": {
-      await supabase
+      const { error } = await supabase
         .from("event_registrations")
         .delete()
         .eq("event_id", payload.eventId)
         .eq("user_id", user.id);
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: true });
+    }
+
+    case "registerOrganizationEvent": {
+      const { data: event, error: eventError } = await supabase
+        .from("organization_events")
+        .select("id, status")
+        .eq("id", payload.eventId)
+        .maybeSingle();
+      if (eventError) {
+        return NextResponse.json({ ok: false, error: eventError.message }, { status: 400 });
+      }
+      if (!event || event.status !== "upcoming") {
+        return NextResponse.json(
+          { ok: false, error: "This organization event is not open for registration." },
+          { status: 404 },
+        );
+      }
+
+      const { data: existingRegistration, error: registrationLookupError } = await supabase
+        .from("organization_event_registrations")
+        .select("ticket_code")
+        .eq("event_id", payload.eventId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (registrationLookupError) {
+        return NextResponse.json(
+          { ok: false, error: registrationLookupError.message },
+          { status: 400 },
+        );
+      }
+      if (existingRegistration) {
+        return NextResponse.json({
+          ok: true,
+          ticketCode: existingRegistration.ticket_code,
+        });
+      }
+
+      const ticketCode = `BX-ORG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const { error } = await supabase.from("organization_event_registrations").upsert(
+        {
+          event_id: payload.eventId,
+          user_id: user.id,
+          ticket_code: ticketCode,
+        },
+        { onConflict: "event_id,user_id" },
+      );
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: true, ticketCode });
+    }
+
+    case "cancelOrganizationEventRegistration": {
+      const { error } = await supabase
+        .from("organization_event_registrations")
+        .delete()
+        .eq("event_id", payload.eventId)
+        .eq("user_id", user.id);
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
       return NextResponse.json({ ok: true });
     }
 

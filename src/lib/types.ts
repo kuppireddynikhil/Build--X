@@ -70,7 +70,7 @@ export type StudentProfile = {
   githubUrl: string;
   linkedinUrl: string;
   portfolioUrl: string;
-  visibility: "public" | "campus" | "private";
+  visibility: "campus" | "private";
   openToCollab: boolean;
   skills: string[];
   education?: EducationEntry[] | null;
@@ -448,5 +448,9 @@ export type OrganizationEvent = {
   time: string;
   venue: string;
   status: "upcoming" | "ongoing" | "completed";
+  myRegistration: {
+    status: "registered";
+    ticketCode: string;
+  } | null;
 };
 
