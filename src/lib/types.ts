@@ -24,6 +24,48 @@ export type TagOption = {
   kind: "category" | "domain" | "award";
 };
 
+export type GuildDomainOption = {
+  slug: string;
+  name: string;
+  description: string;
+};
+
+export type GuildPostStatus = "pending_verification" | "verified" | "rejected" | "closed";
+
+export type GuildPostItem = {
+  id: string;
+  domainSlug: string;
+  domainName: string;
+  authorId: string;
+  authorName: string;
+  authorRollNumber: string;
+  authorEmail: string;
+  authorPhone: string | null;
+  departmentCode: string;
+  teamId: string | null;
+  teamName: string;
+  contactPhone: string;
+  projectId: string | null;
+  projectTitle: string;
+  problemStatement: string;
+  subject: string;
+  abstract: string;
+  repoUrl: string | null;
+  status: GuildPostStatus;
+  adminNote: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  inviteCount: number;
+  hasSentInvite: boolean;
+  myInviteSentAt?: string | null;
+};
+
+export type GuildEmailTemplate = {
+  subjectTemplate: string;
+  bodyTemplate: string;
+};
+
 export type EducationLevel = "SSC" | "Inter" | "BTech";
 
 export type EducationEntry = {
@@ -57,6 +99,8 @@ export type TechOption = {
 
 export type StudentProfile = {
   id: string;
+  firstName?: string | null;
+  lastName?: string | null;
   fullName: string;
   handle: string;
   email: string;
@@ -124,7 +168,14 @@ export type ProjectInviteItem = {
   inviteeName: string | null;
   roleLabel: string | null;
   invitedByName: string;
-  status: "pending" | "accepted" | "declined" | "expired";
+  senderUserId?: string | null;
+  recipientUserId?: string | null;
+  direction?: "sent" | "received";
+  source?: "team_invite" | "guild_collab";
+  guildPostId?: string | null;
+  applicantRollNumber?: string | null;
+  createdAt?: string;
+  status: "pending" | "accepted" | "declined" | "expired" | "removed";
   expiresAt: string;
 };
 
@@ -206,10 +257,13 @@ export type StudentTeam = {
   slug: string;
   description: string;
   departmentCode: string | null;
+  contactNumber?: string | null;
   myRole: "lead" | "member";
   members: {
     id: string;
     name: string;
+    email?: string | null;
+    phone?: string | null;
     rollNumber: string;
     role: "lead" | "member";
     roleLabel: string;

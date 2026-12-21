@@ -41,6 +41,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 export type ProfileOrganizationMembership = {
   id: string;
@@ -77,6 +78,9 @@ export function StudentProfileView({
   onToggleFollow?: () => void;
   followPending?: boolean;
 }) {
+  const [showAllProjects, setShowAllProjects] = useState(false);
+  const [showAllCertificates, setShowAllCertificates] = useState(false);
+
   const publishedCount = projects.filter((p) =>
     ["approved", "published", "featured"].includes(p.status),
   ).length;
@@ -360,13 +364,26 @@ export function StudentProfileView({
       {/* 4. Recent Projects */}
       <Card className="w-full">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Recent Projects</CardTitle>
-            {isOwnProfile ? (
-              <Link href="/projects" className="text-primary text-xs font-medium hover:underline">
-                View all
-              </Link>
-            ) : null}
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base">Recent Projects ({projects.length})</CardTitle>
+            <div className="flex items-center gap-2">
+              {projects.length > 3 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-primary h-auto px-2 py-1 text-xs font-medium"
+                  onClick={() => setShowAllProjects((prev) => !prev)}
+                >
+                  {showAllProjects ? "Show less" : `View all (${projects.length})`}
+                </Button>
+              ) : null}
+              {isOwnProfile ? (
+                <Link href="/projects" className="text-primary text-xs font-medium hover:underline">
+                  Manage
+                </Link>
+              ) : null}
+            </div>
           </div>
           <CardDescription>
             {isOwnProfile
@@ -391,7 +408,7 @@ export function StudentProfileView({
             </p>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.slice(0, 6).map((p) => (
+              {(showAllProjects ? projects : projects.slice(0, 3)).map((p) => (
                 <li key={p.id}>
                   <Link
                     href={`/projects/${p.id}`}
@@ -419,13 +436,26 @@ export function StudentProfileView({
       {/* 5. Certificates */}
       <Card className="w-full">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base">Certificates ({certificates.length})</CardTitle>
-            {isOwnProfile ? (
-              <Link href="/certificates" className="text-primary text-xs font-medium hover:underline">
-                View all
-              </Link>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {certificates.length > 3 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-primary h-auto px-2 py-1 text-xs font-medium"
+                  onClick={() => setShowAllCertificates((prev) => !prev)}
+                >
+                  {showAllCertificates ? "Show less" : `View all (${certificates.length})`}
+                </Button>
+              ) : null}
+              {isOwnProfile ? (
+                <Link href="/certificates" className="text-primary text-xs font-medium hover:underline">
+                  Manage
+                </Link>
+              ) : null}
+            </div>
           </div>
           <CardDescription>Earned Build-X credentials</CardDescription>
         </CardHeader>
@@ -434,7 +464,7 @@ export function StudentProfileView({
             <p className="text-muted-foreground py-4 text-sm">No certificates earned yet.</p>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {certificates.map((c) => {
+              {(showAllCertificates ? certificates : certificates.slice(0, 3)).map((c) => {
                 const body = (
                   <>
                     <div className="flex items-center justify-between gap-2">

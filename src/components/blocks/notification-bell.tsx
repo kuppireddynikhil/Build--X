@@ -1,11 +1,12 @@
-﻿"use client";
+"use client";
 
 import { Bell } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
-import { cn } from "@/lib/utils";
+import { pruneExpiredNotifications } from "@/lib/notifications";
+import { cn, formatDateTime } from "@/lib/utils";
 
 export type BellNotification = {
   id: string;
@@ -19,7 +20,7 @@ export type BellNotification = {
 /** Presentational bell. Data + realtime come from `@buildx/notifications/client`. */
 export function NotificationBell({
   items,
-  unreadCount,
+  unreadCount: _unreadCount,
   onMarkAllRead,
   onItemClick,
   viewAllHref = "/notifications",
@@ -30,27 +31,85 @@ export function NotificationBell({
   onItemClick?: (id: string) => void;
   viewAllHref?: string;
 }) {
+  const [open, setOpen] = React.useState(false);
+  const openedByHoverRef = React.useRef(false);
+  const closeTimerRef = React.useRef<number | null>(null);
+
+  const visibleItems = pruneExpiredNotifications(items);
+  const activeUnreadCount = visibleItems.filter((n) => !n.readAt).length;
+
+  const cancelScheduledClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleHoverClose = () => {
+    cancelScheduledClose();
+    if (!openedByHoverRef.current) return;
+    closeTimerRef.current = window.setTimeout(() => {
+      if (openedByHoverRef.current) {
+        openedByHoverRef.current = false;
+        setOpen(false);
+      }
+    }, 180);
+  };
+
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        cancelScheduledClose();
+        if (!nextOpen) {
+          openedByHoverRef.current = false;
+        }
+        setOpen(nextOpen);
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          className="relative"
-          aria-label={`Notifications (${unreadCount} unread)`}
+          className="relative size-10 rounded-full"
+          aria-label={`Notifications (${activeUnreadCount} unread)`}
+          onMouseEnter={() => {
+            cancelScheduledClose();
+            if (!open) {
+              openedByHoverRef.current = true;
+              setOpen(true);
+            }
+          }}
+          onMouseLeave={scheduleHoverClose}
+          onClick={(e) => {
+            e.preventDefault();
+            cancelScheduledClose();
+            if (open && openedByHoverRef.current) {
+              openedByHoverRef.current = false;
+              setOpen(true);
+              return;
+            }
+            openedByHoverRef.current = false;
+            setOpen((prev) => !prev);
+          }}
         >
-          <Bell />
-          {unreadCount > 0 ? (
-            <span className="bg-danger text-danger-foreground absolute top-1.5 right-1.5 flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-4 font-semibold">
-              {unreadCount > 99 ? "99+" : unreadCount}
+          <Bell className="size-5" aria-hidden />
+          {activeUnreadCount > 0 ? (
+            <span className="bg-danger text-danger-foreground ring-background pointer-events-none absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-bold ring-2">
+              {activeUnreadCount > 9 ? "9+" : activeUnreadCount}
             </span>
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent
+        align="end"
+        className="w-[23.5rem] max-w-[calc(100vw-1.5rem)] p-0"
+        onMouseEnter={cancelScheduledClose}
+        onMouseLeave={scheduleHoverClose}
+      >
         <div className="flex items-center justify-between border-b px-4 py-2.5">
           <p className="text-sm font-semibold">Notifications</p>
-          {onMarkAllRead && unreadCount > 0 ? (
+          {onMarkAllRead && activeUnreadCount > 0 ? (
             <button
               type="button"
               onClick={onMarkAllRead}
@@ -61,18 +120,21 @@ export function NotificationBell({
           ) : null}
         </div>
         <ul className="max-h-96 overflow-y-auto" aria-live="polite">
-          {items.length === 0 ? (
+          {visibleItems.length === 0 ? (
             <li className="text-muted-foreground px-4 py-8 text-center text-sm">
               You&apos;re all caught up.
             </li>
           ) : (
-            items.map((n) => {
+            visibleItems.map((n) => {
               const content = (
                 <>
                   <p className={cn("text-sm", !n.readAt && "font-medium")}>{n.title}</p>
                   {n.body ? (
                     <p className="text-muted-foreground line-clamp-2 text-xs">{n.body}</p>
                   ) : null}
+                  <p className="text-muted-foreground mt-1 text-[11px]">
+                    {formatDateTime(n.createdAt)}
+                  </p>
                 </>
               );
               return (

@@ -19,6 +19,7 @@ import {
   STUDY_YEAR_OPTIONS,
   authService,
   getPasswordRequirements,
+  joinNameParts,
   validateSignUpInput,
   type SignUpFieldErrors,
 } from "@/lib/auth-config";
@@ -34,10 +35,12 @@ export default function SignUpPage() {
   const { taxonomy, actions } = useStudentStore();
 
   const [departments, setDepartments] = useState<DepartmentOption[]>(taxonomy.departments);
-  const [fullName, setFullName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [username, setUsername] = useState("");
   const [rollNumber, setRollNumber] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [departmentCode, setDepartmentCode] = useState("");
   const [studyYear, setStudyYear] = useState("");
   const [password, setPassword] = useState("");
@@ -86,10 +89,13 @@ export default function SignUpPage() {
     setPendingMessage(null);
 
     const formValues = {
-      fullName,
+      firstName,
+      lastName,
+      fullName: joinNameParts(firstName, lastName),
       username,
       rollNumber,
       email,
+      phone,
       departmentCode,
       studyYear,
       password,
@@ -106,10 +112,13 @@ export default function SignUpPage() {
     setSubmitting(true);
     try {
       const result = await authService.registerStudentAccount({
-        fullName: fullName.trim(),
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        fullName: joinNameParts(firstName, lastName),
         username: username.trim().toLowerCase(),
         rollNumber: rollNumber.trim().toUpperCase(),
         email: email.trim().toLowerCase(),
+        phone: phone.trim(),
         departmentCode,
         studyYear: Number(studyYear),
         password,
@@ -278,20 +287,61 @@ export default function SignUpPage() {
       <form onSubmit={handleSignUp} className="grid gap-4" noValidate>
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
-            label="Full Name"
-            htmlFor="signup-fullname"
+            label="First Name"
+            htmlFor="signup-firstname"
             required
-            error={fieldErrors.fullName}
+            error={fieldErrors.firstName}
           >
             <Input
-              id="signup-fullname"
+              id="signup-firstname"
               type="text"
-              autoComplete="name"
-              placeholder="Enter your full name"
-              value={fullName}
+              autoComplete="given-name"
+              placeholder="Enter your first name"
+              value={firstName}
               onChange={(e) => {
-                setFullName(e.target.value);
-                clearFieldError("fullName");
+                setFirstName(e.target.value);
+                clearFieldError("firstName");
+              }}
+              required
+            />
+          </FormField>
+
+          <FormField
+            label="Last Name"
+            htmlFor="signup-lastname"
+            required
+            error={fieldErrors.lastName}
+          >
+            <Input
+              id="signup-lastname"
+              type="text"
+              autoComplete="family-name"
+              placeholder="Enter your last name"
+              value={lastName}
+              onChange={(e) => {
+                setLastName(e.target.value);
+                clearFieldError("lastName");
+              }}
+              required
+            />
+          </FormField>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField
+            label="Roll Number"
+            htmlFor="signup-roll"
+            required
+            error={fieldErrors.rollNumber}
+          >
+            <Input
+              id="signup-roll"
+              type="text"
+              placeholder="e.g. 22B81A6601"
+              value={rollNumber}
+              onChange={(e) => {
+                setRollNumber(e.target.value);
+                clearFieldError("rollNumber");
               }}
               required
             />
@@ -320,25 +370,6 @@ export default function SignUpPage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
-            label="Roll Number"
-            htmlFor="signup-roll"
-            required
-            error={fieldErrors.rollNumber}
-          >
-            <Input
-              id="signup-roll"
-              type="text"
-              placeholder="e.g. 22B81A6601"
-              value={rollNumber}
-              onChange={(e) => {
-                setRollNumber(e.target.value);
-                clearFieldError("rollNumber");
-              }}
-              required
-            />
-          </FormField>
-
-          <FormField
             label="College Email"
             htmlFor="signup-email"
             required
@@ -353,6 +384,26 @@ export default function SignUpPage() {
               onChange={(e) => {
                 setEmail(e.target.value);
                 clearFieldError("email");
+              }}
+              required
+            />
+          </FormField>
+
+          <FormField
+            label="Contact Number"
+            htmlFor="signup-phone"
+            required
+            error={fieldErrors.phone}
+          >
+            <Input
+              id="signup-phone"
+              type="tel"
+              autoComplete="tel"
+              placeholder="e.g. +91 9876543210"
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                clearFieldError("phone");
               }}
               required
             />

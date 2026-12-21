@@ -24,13 +24,15 @@ export default function NetworkPage() {
     () =>
       state.peers.filter((p) => {
         if (!qLower) return true;
-        const hay = `${p.fullName} ${p.rollNumber} ${p.departmentCode} ${p.skills.join(" ")} ${p.bio}`.toLowerCase();
+        const hay =
+          `${p.fullName} ${p.handle} ${p.rollNumber} ${p.departmentCode} ${p.skills.join(" ")} ${p.bio}`.toLowerCase();
         return hay.includes(qLower);
       }),
     [state.peers, qLower],
   );
 
-  const discover = matches.filter((p) => !p.isFollowing);
+  // Discover shows all matching builders (including people you already follow so searching their name finds them)
+  const discover = matches;
   const following = matches.filter((p) => p.isFollowing);
   const followers = matches.filter((p) => p.followsYou);
 
@@ -38,20 +40,20 @@ export default function NetworkPage() {
     items.length === 0 ? (
       <EmptyState icon={Users} title={emptyMsg} description="Try another search query." />
     ) : (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {items.map((peer) => (
-          <Card key={peer.id}>
-            <CardContent className="grid gap-3 pt-5">
-              <div className="flex items-start justify-between gap-2">
+          <Card key={peer.id} className="min-w-0 overflow-hidden">
+            <CardContent className="grid min-w-0 gap-3 pt-5">
+              <div className="flex min-w-0 items-start justify-between gap-2">
                 <Link
                   href={`/profile/${peer.id}`}
-                  className="group flex min-w-0 items-center gap-3"
+                  className="group flex min-w-0 flex-1 items-center gap-3"
                 >
                   <Avatar className="size-11 shrink-0">
                     {peer.avatarUrl ? <AvatarImage src={peer.avatarUrl} alt={peer.fullName} /> : null}
                     <AvatarFallback>{initials(peer.fullName)}</AvatarFallback>
                   </Avatar>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="group-hover:text-accent-brand truncate font-semibold group-hover:underline">
                       {peer.fullName}
                     </p>
@@ -63,6 +65,7 @@ export default function NetworkPage() {
                 <Button
                   type="button"
                   size="sm"
+                  className="shrink-0"
                   variant={peer.isFollowing ? "secondary" : "outline"}
                   onClick={() => {
                     const next = actions.toggleFollowPeer(peer.id);
@@ -77,7 +80,8 @@ export default function NetworkPage() {
                     </>
                   ) : (
                     <>
-                      <UserPlus className="size-3.5" aria-hidden /> Follow
+                      <UserPlus className="size-3.5" aria-hidden />{" "}
+                      {peer.followsYou ? "Follow Back" : "Follow"}
                     </>
                   )}
                 </Button>

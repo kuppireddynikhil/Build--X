@@ -57,6 +57,44 @@ export function validateUsername(raw: string): string | null {
   return null;
 }
 
+export function validateFirstName(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return "First name is required.";
+  if (value.length > 50) return "First name must be 50 characters or fewer.";
+  return null;
+}
+
+export function validateLastName(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return "Last name is required.";
+  if (value.length > 50) return "Last name must be 50 characters or fewer.";
+  return null;
+}
+
+export function splitFullName(fullName: string): { firstName: string; lastName: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: "", lastName: "" };
+  if (parts.length === 1) return { firstName: parts[0] ?? "", lastName: "" };
+  return {
+    firstName: parts[0] ?? "",
+    lastName: parts.slice(1).join(" "),
+  };
+}
+
+export function joinNameParts(firstName: string, lastName: string): string {
+  return [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
+}
+
+export function validatePhoneNumber(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return "Contact number is required.";
+  const compact = trimmed.replace(/[\s()-]/g, "");
+  if (!/^(?:\+91|91|0)?[6-9]\d{9}$/.test(compact)) {
+    return "Enter a valid 10-digit Indian mobile number (e.g. +91 9876543210).";
+  }
+  return null;
+}
+
 export function validateFullName(raw: string): string | null {
   const value = raw.trim();
   if (!value) return "Full name is required.";
@@ -139,10 +177,13 @@ export function validateLoginInput(input: {
 }
 
 export type SignUpInput = {
-  fullName: string;
+  firstName?: string;
+  lastName?: string;
+  fullName?: string;
   username: string;
   rollNumber: string;
   email: string;
+  phone?: string;
   departmentCode: string;
   studyYear: string;
   password: string;
@@ -154,8 +195,18 @@ export type SignUpFieldErrors = Partial<Record<keyof SignUpInput, string>>;
 export function validateSignUpInput(input: SignUpInput): SignUpFieldErrors {
   const errors: SignUpFieldErrors = {};
 
-  const fullNameErr = validateFullName(input.fullName);
-  if (fullNameErr) errors.fullName = fullNameErr;
+  const usesSplitNames =
+    input.firstName !== undefined || input.lastName !== undefined;
+
+  if (usesSplitNames) {
+    const firstErr = validateFirstName(input.firstName ?? "");
+    if (firstErr) errors.firstName = firstErr;
+    const lastErr = validateLastName(input.lastName ?? "");
+    if (lastErr) errors.lastName = lastErr;
+  } else {
+    const fullNameErr = validateFullName(input.fullName ?? "");
+    if (fullNameErr) errors.fullName = fullNameErr;
+  }
 
   const usernameErr = validateUsername(input.username);
   if (usernameErr) errors.username = usernameErr;
@@ -168,6 +219,11 @@ export function validateSignUpInput(input: SignUpInput): SignUpFieldErrors {
     errors.email = "College email is required.";
   } else if (!isAllowedCollegeEmail(trimmedEmail)) {
     errors.email = DOMAIN_ERROR_MESSAGE;
+  }
+
+  if (input.phone !== undefined) {
+    const phoneErr = validatePhoneNumber(input.phone);
+    if (phoneErr) errors.phone = phoneErr;
   }
 
   if (!input.departmentCode.trim()) {
@@ -205,10 +261,13 @@ export interface AuthServiceAdapter {
   signInWithGoogle(intent: "login" | "signup"): Promise<AuthActionResult>;
   requestPasswordReset(collegeEmail: string): Promise<AuthActionResult>;
   registerStudentAccount(payload: {
-    fullName: string;
+    firstName: string;
+    lastName: string;
+    fullName?: string;
     username: string;
     rollNumber: string;
     email: string;
+    phone: string;
     departmentCode: string;
     studyYear: number;
     password: string;

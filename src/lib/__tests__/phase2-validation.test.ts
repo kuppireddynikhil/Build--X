@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   DOMAIN_ERROR_MESSAGE,
   isAllowedCollegeEmail,
+  joinNameParts,
+  splitFullName,
   validateLoginInput,
   validateSignUpInput,
 } from "../auth-config";
@@ -55,6 +57,28 @@ test("Sign up validation rejects personal email, mismatched passwords, and missi
     confirmPassword: "Password1",
   });
   assert.deepEqual(validErrors, {});
+
+  const splitErrors = validateSignUpInput({
+    firstName: "",
+    lastName: "Student",
+    username: "demo_student",
+    rollNumber: "DEMO001",
+    email: "demo.student@svce.edu.in",
+    phone: "1234",
+    departmentCode: "CSE",
+    studyYear: "3",
+    password: "Password1",
+    confirmPassword: "Password1",
+  });
+  assert.ok(splitErrors.firstName);
+  assert.ok(splitErrors.phone);
+  assert.equal(splitErrors.lastName, undefined);
+
+  assert.deepEqual(splitFullName("  K. Nikhil Kumar  "), {
+    firstName: "K.",
+    lastName: "Nikhil Kumar",
+  });
+  assert.equal(joinNameParts("  Nikhil ", " Kuppireddy "), "Nikhil Kuppireddy");
 });
 
 test("Login validation accepts username or @svce.edu.in email and requires password", () => {

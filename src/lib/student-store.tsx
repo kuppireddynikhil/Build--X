@@ -3,12 +3,15 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   CATEGORY_TAGS,
+  DEFAULT_GUILD_INVITE_TEMPLATE,
   DEFAULT_NOTIFICATION_PREFS,
+  GUILD_DOMAINS,
   PORTAL_FAQS,
   PROFILE_SKILLS,
   TECH_STACKS,
 } from "./portal-constants";
 import { createBrowserSupabaseClient } from "./supabase/client";
+import { pruneExpiredNotifications, withNotificationDateMessage } from "./notifications";
 import { loadEducations, normalizeEducationEntries, saveEducations } from "./profile-details";
 import { validateReplyMessage, type CooldownStatus, type CreateTicketFormInput } from "./support-validation";
 import type {
@@ -16,6 +19,9 @@ import type {
   DepartmentOption,
   FaqItem,
   GuidanceRequest,
+  GuildDomainOption,
+  GuildEmailTemplate,
+  GuildPostItem,
   NetworkPeer,
   NotificationPreferenceItem,
   PortalNotification,
@@ -36,10 +42,13 @@ import { isProjectEditableStatus, slugify } from "./utils";
 
 const EMPTY_VIEWER: StudentProfile = {
   id: "",
+  firstName: "",
+  lastName: "",
   fullName: "",
   handle: "",
   email: "",
   rollNumber: "",
+  phone: "",
   departmentCode: "",
   graduationYear: 0,
   bio: "",
@@ -65,6 +74,10 @@ export type StudentStoreState = {
   teams: StudentTeam[];
   invites: ProjectInviteItem[];
   guidanceRequests: GuidanceRequest[];
+  guildPosts: GuildPostItem[];
+  guildInviteTemplate: GuildEmailTemplate;
+  joinedGuildSlugs: string[];
+  guildMemberCounts: Record<string, number>;
   events: CampusEvent[];
   certificates: StudentCertificate[];
   notifications: PortalNotification[];
@@ -88,6 +101,10 @@ function createInitialState(): StudentStoreState {
     teams: [],
     invites: [],
     guidanceRequests: [],
+    guildPosts: [],
+    guildInviteTemplate: DEFAULT_GUILD_INVITE_TEMPLATE,
+    joinedGuildSlugs: [],
+    guildMemberCounts: {},
     events: [],
     certificates: [],
     notifications: [],
@@ -107,7 +124,11 @@ function getSnapshot(): StudentStoreState {
 }
 
 function commitState(updater: (prev: StudentStoreState) => StudentStoreState) {
-  memoryState = updater(memoryState);
+  const next = updater(memoryState);
+  memoryState = {
+    ...next,
+    notifications: pruneExpiredNotifications(next.notifications),
+  };
   for (const l of listeners) l();
 }
 
@@ -166,7 +187,50 @@ type StudentStoreActions = {
     email: string;
     inviteeName?: string;
     roleLabel?: string;
-  }) => void;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  removeTeamMember: (input: {
+    teamId: string;
+    memberId: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  updateTeamMemberRole: (input: {
+    teamId: string;
+    memberId: string;
+    roleLabel: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  createGuildPost: (input: {
+    domainSlug: string;
+    departmentCode: string;
+    projectId?: string | null;
+    projectTitle: string;
+    teamName: string;
+    contactPhone: string;
+    problemStatement: string;
+    subject: string;
+    abstract: string;
+    repoUrl?: string;
+  }) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  sendGuildCollabInvite: (guildPostId: string) => Promise<{
+    ok: boolean;
+    alreadySent?: boolean;
+    ownerName?: string;
+    ownerEmail?: string;
+    subject?: string;
+    body?: string;
+    gmailUrl?: string | null;
+    mailtoUrl?: string | null;
+    emailDelivered?: boolean;
+    error?: string;
+  }>;
+  toggleGuildMembership: (domainSlug: string) => Promise<{
+    ok: boolean;
+    joined?: boolean;
+    error?: string;
+  }>;
+  respondGuildInvite: (
+    inviteId: string,
+    decision: "accept" | "decline",
+  ) => Promise<{ ok: boolean; error?: string }>;
+  revokeGuildInvite: (inviteId: string) => Promise<{ ok: boolean; error?: string }>;
   createGuidanceRequest: (input: {
     subject: string;
     departmentCode: string;
@@ -216,6 +280,7 @@ type StoreContextValue = {
   taxonomy: {
     departments: DepartmentOption[];
     categories: TagOption[];
+    guildDomains: GuildDomainOption[];
     techStacks: TechOption[];
     profileSkills: string[];
   };
@@ -239,6 +304,10 @@ async function fetchPortalMeAndCommit() {
       teams?: StudentTeam[];
       invites?: ProjectInviteItem[];
       guidanceRequests?: GuidanceRequest[];
+      guildPosts?: GuildPostItem[];
+      guildInviteTemplate?: GuildEmailTemplate;
+      joinedGuildSlugs?: string[];
+      guildMemberCounts?: Record<string, number>;
       events?: CampusEvent[];
       certificates?: StudentCertificate[];
       notifications?: PortalNotification[];
@@ -294,9 +363,13 @@ async function fetchPortalMeAndCommit() {
       teams: data.teams ?? [],
       invites: data.invites ?? [],
       guidanceRequests: data.guidanceRequests ?? [],
+      guildPosts: data.guildPosts ?? [],
+      guildInviteTemplate: data.guildInviteTemplate ?? DEFAULT_GUILD_INVITE_TEMPLATE,
+      joinedGuildSlugs: data.joinedGuildSlugs ?? [],
+      guildMemberCounts: data.guildMemberCounts ?? {},
       events: data.events ?? [],
       certificates: data.certificates ?? [],
-      notifications: data.notifications ?? [],
+      notifications: pruneExpiredNotifications(data.notifications ?? []),
       notificationPrefs: data.notificationPrefs ?? DEFAULT_NOTIFICATION_PREFS,
       supportSubmissions: data.supportSubmissions ?? [],
       supportTickets: data.supportTickets ?? [],
@@ -383,7 +456,10 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                     id: `notif-${crypto.randomUUID().slice(0, 6)}`,
                     type: "project.status_changed",
                     title: `"${target.title}" uploaded as Unverified`,
-                    body: "Listed under Unverified until an admin starts review.",
+                    body: withNotificationDateMessage(
+                      "Listed under Unverified until an admin starts review.",
+                      now,
+                    ),
                     href: `/projects/${target.id}`,
                     readAt: null,
                     createdAt: now,
@@ -446,7 +522,10 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                 id: `notif-del-${crypto.randomUUID().slice(0, 6)}`,
                 type: "project.deleted",
                 title: `Project deleted: "${target.title}"`,
-                body: "Your project and its uploaded media have been removed.",
+                body: withNotificationDateMessage(
+                  "Your project and its uploaded media have been removed.",
+                  now,
+                ),
                 href: "/projects",
                 readAt: null,
                 createdAt: now,
@@ -583,7 +662,23 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
             return { ...peer, isFollowing: nowFollowing };
           }),
         }));
-        syncSupabaseAction({ action: "toggleFollowPeer", targetUserId });
+        if (getSnapshot().authMode === "supabase") {
+          void fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "toggleFollowPeer", targetUserId }),
+          })
+            .then(async (res) => {
+              if (!res.ok) {
+                await fetchPortalMeAndCommit();
+                return;
+              }
+              await fetchPortalMeAndCommit();
+            })
+            .catch(() => {
+              void fetchPortalMeAndCommit();
+            });
+        }
         return nowFollowing;
       },
 
@@ -598,12 +693,15 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               slug: slugify(name),
               description: description.trim(),
               departmentCode: departmentCode || null,
+              contactNumber: prev.viewer.phone || null,
               myRole: "lead",
               members: [
                 {
                   id: prev.viewer.id,
                   name: prev.viewer.fullName,
                   rollNumber: prev.viewer.rollNumber,
+                  email: prev.viewer.email || null,
+                  phone: prev.viewer.phone || null,
                   role: "lead",
                   roleLabel: "Team Lead",
                 },
@@ -642,12 +740,15 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                     ? `Collaborating on ${target.projectTitle}`
                     : "Campus engineering team",
                   departmentCode: prev.viewer.departmentCode,
+                  contactNumber: prev.viewer.phone || null,
                   myRole: "member",
                   members: [
                     {
                       id: prev.viewer.id,
                       name: prev.viewer.fullName,
                       rollNumber: prev.viewer.rollNumber,
+                      email: prev.viewer.email || null,
+                      phone: prev.viewer.phone || null,
                       role: "member",
                       roleLabel: target.roleLabel || "Contributor",
                     },
@@ -669,38 +770,245 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
         syncSupabaseAction({ action: "revokeInvite", inviteId });
       },
 
-      sendTeamInvite({ teamId, projectId, email, inviteeName, roleLabel }) {
+      async sendTeamInvite({ teamId, projectId, email, inviteeName, roleLabel }) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required to send team invitations." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "sendTeamInvite",
+              teamId,
+              projectId,
+              email,
+              inviteeName,
+              roleLabel,
+            }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to send team invitation." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: "Network error while sending team invitation." };
+        }
+      },
+
+      async removeTeamMember({ teamId, memberId }) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "removeTeamMember", teamId, memberId }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to remove team member." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: "Network error while removing team member." };
+        }
+      },
+
+      async updateTeamMemberRole({ teamId, memberId, roleLabel }) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "updateTeamMemberRole", teamId, memberId, roleLabel }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to update member role." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: "Network error while updating member role." };
+        }
+      },
+
+      async createGuildPost(input) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required to upload to Guilds." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "createGuildPost", ...input }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; id?: string; teamId?: string; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to submit project to Guild." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true, id: data.id, teamId: data.teamId };
+        } catch {
+          return { ok: false, error: "Network error while submitting to Guild." };
+        }
+      },
+
+      async sendGuildCollabInvite(guildPostId) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required to send an invitation." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "sendGuildCollabInvite", guildPostId }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | {
+                ok?: boolean;
+                alreadySent?: boolean;
+                ownerName?: string;
+                ownerEmail?: string;
+                subject?: string;
+                body?: string;
+                gmailUrl?: string | null;
+                mailtoUrl?: string | null;
+                emailDelivered?: boolean;
+                error?: string;
+              }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to send collaboration invite." };
+          }
+          await fetchPortalMeAndCommit();
+          return {
+            ok: true,
+            alreadySent: data.alreadySent,
+            ownerName: data.ownerName,
+            ownerEmail: data.ownerEmail,
+            subject: data.subject,
+            body: data.body,
+            gmailUrl: data.gmailUrl,
+            mailtoUrl: data.mailtoUrl,
+            emailDelivered: data.emailDelivered,
+          };
+        } catch {
+          return { ok: false, error: "Network error while sending collaboration invite." };
+        }
+      },
+
+      async toggleGuildMembership(domainSlug) {
+        const currentState = getSnapshot();
+        const wasJoined = currentState.joinedGuildSlugs.includes(domainSlug);
+        const nextJoined = !wasJoined;
+
         commitState((prev) => {
-          const team = prev.teams.find((t) => t.id === teamId);
-          const proj = projectId ? prev.projects.find((p) => p.id === projectId) : undefined;
+          const nextSlugs = nextJoined
+            ? [...prev.joinedGuildSlugs, domainSlug]
+            : prev.joinedGuildSlugs.filter((s) => s !== domainSlug);
+          const currentCount = prev.guildMemberCounts[domainSlug] ?? 0;
           return {
             ...prev,
-            invites: [
-              {
-                id: `inv-${crypto.randomUUID().slice(0, 6)}`,
-                teamId,
-                teamName: team?.name ?? "Student Team",
-                projectId: proj?.id ?? null,
-                projectTitle: proj?.title ?? null,
-                email,
-                inviteeName: inviteeName || null,
-                roleLabel: roleLabel || "Collaborator",
-                invitedByName: prev.viewer.fullName,
-                status: "pending",
-                expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
-              },
-              ...prev.invites,
-            ],
+            joinedGuildSlugs: nextSlugs,
+            guildMemberCounts: {
+              ...prev.guildMemberCounts,
+              [domainSlug]: Math.max(0, currentCount + (nextJoined ? 1 : -1)),
+            },
           };
         });
-        syncSupabaseAction({
-          action: "sendTeamInvite",
-          teamId,
-          projectId,
-          email,
-          inviteeName,
-          roleLabel,
-        });
+
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required to join a Guild." };
+        }
+
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "toggleGuildMembership", domainSlug }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; joined?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            await fetchPortalMeAndCommit();
+            return { ok: false, error: data?.error ?? "Unable to update Guild membership." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true, joined: data.joined ?? nextJoined };
+        } catch {
+          await fetchPortalMeAndCommit();
+          return { ok: false, error: "Network error while updating Guild membership." };
+        }
+      },
+
+      async respondGuildInvite(inviteId, decision) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "respondGuildInvite", inviteId, decision }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to update Guild invitation." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: "Network error while responding to Guild invitation." };
+        }
+      },
+
+      async revokeGuildInvite(inviteId) {
+        const currentState = getSnapshot();
+        if (currentState.authMode !== "supabase") {
+          return { ok: false, error: "Supabase session is required." };
+        }
+        try {
+          const res = await fetch("/api/portal/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "revokeGuildInvite", inviteId }),
+          });
+          const data = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null;
+          if (!res.ok || !data?.ok) {
+            return { ok: false, error: data?.error ?? "Unable to revoke Guild invitation." };
+          }
+          await fetchPortalMeAndCommit();
+          return { ok: true };
+        } catch {
+          return { ok: false, error: "Network error while revoking Guild invitation." };
+        }
       },
 
       createGuidanceRequest(input) {
@@ -743,7 +1051,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
                 id: `notif-${crypto.randomUUID().slice(0, 6)}`,
                 type: "guidance.created",
                 title: `Guidance ticket #${nextNum} submitted`,
-                body: created.subject,
+                body: withNotificationDateMessage(created.subject, now),
                 href: "/projects/new?mode=guidance",
                 readAt: null,
                 createdAt: now,
@@ -859,7 +1167,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
               id: `notif-org-${crypto.randomUUID().slice(0, 8)}`,
               type: "organization.update",
               title,
-              body,
+              body: withNotificationDateMessage(body, now),
               href,
               readAt: null,
               createdAt: now,
@@ -1039,9 +1347,42 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           void actions.refreshPortalData();
         },
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${state.viewer.id}`,
+        },
+        () => {
+          void actions.refreshPortalData();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "team_invites",
+        },
+        () => {
+          void actions.refreshPortalData();
+        },
+      )
       .subscribe();
 
+    const handleFocus = () => {
+      void actions.refreshPortalData();
+    };
+    window.addEventListener("focus", handleFocus);
+    const intervalId = window.setInterval(() => {
+      void actions.refreshPortalData();
+    }, 30_000);
+
     return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(intervalId);
       void supabase.removeChannel(channel);
     };
   }, [state.authMode, state.signedOut, state.viewer.id, actions]);
@@ -1065,6 +1406,7 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
       taxonomy: {
         departments: state.departments,
         categories: CATEGORY_TAGS,
+        guildDomains: GUILD_DOMAINS,
         techStacks: TECH_STACKS,
         profileSkills: PROFILE_SKILLS,
       },

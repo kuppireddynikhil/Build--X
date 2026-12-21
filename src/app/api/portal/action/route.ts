@@ -1,12 +1,113 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/portal-constants";
+import {
+  DEFAULT_GUILD_INVITE_TEMPLATE,
+  DEFAULT_NOTIFICATION_PREFS,
+  GUILD_DOMAINS,
+} from "@/lib/portal-constants";
+import { joinNameParts, splitFullName, validatePhoneNumber } from "@/lib/auth-config";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { deleteProjectMediaFromR2 } from "@/lib/storage/r2";
 import { notifyUserAndAdmins } from "@/lib/supabase/notifications";
+import { withNotificationDateMessage } from "@/lib/notifications";
 import { normalizeEducationEntries, validateEducationEntries } from "@/lib/profile-details";
 import type { EducationEntry } from "@/lib/types";
 import { createAdminSupabaseClient, createServerSupabaseClient } from "@/lib/supabase/server";
 import { isProjectEditableStatus, slugify } from "@/lib/utils";
+
+async function notifyFollowersProjectUploaded({
+  supabase,
+  ownerId,
+  ownerName,
+  projectId,
+  projectTitle,
+  departmentCode,
+  now,
+}: {
+  supabase: NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>;
+  ownerId: string;
+  ownerName: string;
+  projectId: string;
+  projectTitle: string;
+  departmentCode: string;
+  now: string;
+}) {
+  const dbClient = createAdminSupabaseClient() ?? supabase;
+  const { data: followers } = await dbClient
+    .from("peer_follows")
+    .select("follower_id")
+    .eq("following_id", ownerId);
+
+  const followerIds = [
+    ...new Set(
+      (followers ?? [])
+        .map((row) => row.follower_id as string)
+        .filter((fid) => fid && fid !== ownerId),
+    ),
+  ];
+
+  if (followerIds.length === 0) return;
+
+  await dbClient.from("notifications").insert(
+    followerIds.map((followerId) => ({
+      user_id: followerId,
+      type: "project.following_uploaded",
+      title: `${ownerName} uploaded a project: "${projectTitle}"`,
+      body: withNotificationDateMessage(`${departmentCode} build uploaded`, now),
+      href: `/projects/${projectId}`,
+    })),
+  );
+}
+
+async function notifyGuildDomainMembersOnUpload({
+  supabase,
+  ownerId,
+  ownerName,
+  domainSlug,
+  domainName,
+  projectTitle,
+  href,
+  now,
+  excludeUserIds = [],
+}: {
+  supabase: NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>;
+  ownerId: string;
+  ownerName: string;
+  domainSlug: string;
+  domainName: string;
+  projectTitle: string;
+  href: string;
+  now: string;
+  excludeUserIds?: string[];
+}) {
+  const dbClient = createAdminSupabaseClient() ?? supabase;
+  const { data: memberships, error } = await dbClient
+    .from("guild_memberships")
+    .select("user_id")
+    .eq("domain_slug", domainSlug);
+
+  if (error || !memberships || memberships.length === 0) return;
+
+  const excluded = new Set([ownerId, ...excludeUserIds]);
+  const memberIds = [
+    ...new Set(
+      memberships
+        .map((row) => row.user_id as string)
+        .filter((uid) => uid && !excluded.has(uid)),
+    ),
+  ];
+
+  if (memberIds.length === 0) return;
+
+  await dbClient.from("notifications").insert(
+    memberIds.map((memberId) => ({
+      user_id: memberId,
+      type: "guild.project_uploaded",
+      title: `New ${domainName} Guild project: "${projectTitle}"`,
+      body: withNotificationDateMessage(`${ownerName} uploaded a project in ${domainName}.`, now),
+      href,
+    })),
+  );
+}
 
 type RequestedTeamMember = {
   userId?: string;
@@ -150,12 +251,16 @@ async function syncProjectTeamMembers({
 
   if (intent === "submit" && resolvedCollaborators.length > 0) {
     const adminOrClient = createAdminSupabaseClient() ?? supabase;
+    const now = new Date().toISOString();
     await adminOrClient.from("notifications").insert(
       resolvedCollaborators.map((member) => ({
         user_id: member.user_id,
         type: "project.team_added",
         title: `Added as ${member.role_label} on "${projectTitle}"`,
-        body: `${ownerProfile.full_name} included you in this team project. It appears in Your Projects once saved and verified.`,
+        body: withNotificationDateMessage(
+          `${ownerProfile.full_name} included you in this team project.`,
+          now,
+        ),
         href: `/projects/${projectId}`,
       })),
     );
@@ -168,9 +273,12 @@ type ActionBody =
   | {
     action: "updateProfile";
     patch: {
+      firstName?: string | null;
+      lastName?: string | null;
       fullName?: string;
       handle?: string;
       rollNumber?: string;
+      phone?: string | null;
       departmentCode?: string;
       bio?: string;
       avatarUrl?: string | null;
@@ -224,6 +332,25 @@ type ActionBody =
   }
   | { action: "respondInvite"; inviteId: string; decision: "accept" | "decline" }
   | { action: "revokeInvite"; inviteId: string }
+  | { action: "removeTeamMember"; teamId: string; memberId: string }
+  | { action: "updateTeamMemberRole"; teamId: string; memberId: string; roleLabel: string }
+  | {
+    action: "createGuildPost";
+    domainSlug: string;
+    departmentCode: string;
+    projectId?: string | null;
+    projectTitle: string;
+    teamName: string;
+    contactPhone: string;
+    problemStatement: string;
+    subject: string;
+    abstract: string;
+    repoUrl?: string;
+  }
+  | { action: "sendGuildCollabInvite"; guildPostId: string }
+  | { action: "respondGuildInvite"; inviteId: string; decision: "accept" | "decline" }
+  | { action: "revokeGuildInvite"; inviteId: string }
+  | { action: "toggleGuildMembership"; domainSlug: string }
   | {
     action: "createGuidanceRequest";
     subject: string;
@@ -296,9 +423,37 @@ export async function POST(request: Request) {
           }
         }
       }
-      if (p.fullName !== undefined) updateRow.full_name = p.fullName;
+      if (p.firstName !== undefined || p.lastName !== undefined) {
+        const nextFirst = p.firstName?.trim() ?? "";
+        const nextLast = p.lastName?.trim() ?? "";
+        if (p.firstName !== undefined) updateRow.first_name = nextFirst || null;
+        if (p.lastName !== undefined) updateRow.last_name = nextLast || null;
+        if (p.fullName === undefined && (nextFirst || nextLast)) {
+          updateRow.full_name = joinNameParts(nextFirst, nextLast);
+        }
+      }
+      if (p.fullName !== undefined) {
+        updateRow.full_name = p.fullName;
+        if (p.firstName === undefined && p.lastName === undefined) {
+          const split = splitFullName(p.fullName);
+          updateRow.first_name = split.firstName || null;
+          updateRow.last_name = split.lastName || null;
+        }
+      }
       if (p.handle !== undefined) updateRow.username = p.handle;
       if (p.rollNumber !== undefined) updateRow.roll_number = p.rollNumber;
+      if (p.phone !== undefined) {
+        const cleanPhone = (p.phone ?? "").trim();
+        if (cleanPhone) {
+          const phoneErr = validatePhoneNumber(cleanPhone);
+          if (phoneErr) {
+            return NextResponse.json({ ok: false, error: phoneErr }, { status: 400 });
+          }
+          updateRow.phone = cleanPhone;
+        } else {
+          updateRow.phone = null;
+        }
+      }
       if (p.departmentCode !== undefined) updateRow.department_code = p.departmentCode;
       if (p.bio !== undefined) updateRow.bio = p.bio;
       if (p.avatarUrl !== undefined) updateRow.avatar_url = p.avatarUrl;
@@ -313,17 +468,40 @@ export async function POST(request: Request) {
       }
 
       let { error } = await supabase.from("profiles").update(updateRow).eq("id", user.id);
-      if (error && error.message?.toLowerCase().includes("education")) {
-        // Fallback when profiles.education column migration has not been applied on the remote DB yet
+      if (
+        error &&
+        (error.message?.toLowerCase().includes("education") ||
+          error.message?.toLowerCase().includes("first_name") ||
+          error.message?.toLowerCase().includes("last_name"))
+      ) {
+        // Fallback when optional columns (education / first_name / last_name) have not been migrated yet
         const fallbackRow = { ...updateRow };
-        delete fallbackRow.education;
+        const errMsg = error.message.toLowerCase();
+        if (errMsg.includes("education")) delete fallbackRow.education;
+        if (errMsg.includes("first_name") || errMsg.includes("last_name")) {
+          delete fallbackRow.first_name;
+          delete fallbackRow.last_name;
+        }
         const retry = await supabase.from("profiles").update(fallbackRow).eq("id", user.id);
         error = retry.error;
         if (!error) {
-          return NextResponse.json({ ok: true, educationPersistedToDb: false });
+          return NextResponse.json({
+            ok: true,
+            educationPersistedToDb: !errMsg.includes("education"),
+          });
         }
       }
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+
+      const authMetadataPatch: Record<string, unknown> = {};
+      if (updateRow.first_name !== undefined) authMetadataPatch.first_name = updateRow.first_name;
+      if (updateRow.last_name !== undefined) authMetadataPatch.last_name = updateRow.last_name;
+      if (updateRow.full_name !== undefined) authMetadataPatch.full_name = updateRow.full_name;
+      if (updateRow.phone !== undefined) authMetadataPatch.phone = updateRow.phone;
+      if (Object.keys(authMetadataPatch).length > 0) {
+        await supabase.auth.updateUser({ data: authMetadataPatch }).catch(() => null);
+      }
+
       return NextResponse.json({ ok: true, educationPersistedToDb: true });
     }
 
@@ -412,19 +590,36 @@ export async function POST(request: Request) {
           type: payload.intent === "submit" ? "project.status_changed" : "project.updated",
           userTitle:
             payload.intent === "submit"
-              ? `"${inp.title}" uploaded as Unverified`
+              ? `Project uploaded: "${inp.title}"`
               : `Project updated: "${inp.title}"`,
-          userBody:
+          userBody: withNotificationDateMessage(
             payload.intent === "submit"
-              ? "Listed under Unverified until an admin marks it In Review or Verified."
+              ? "Listed under Unverified until an admin starts review."
               : "Your changes to this project were saved successfully.",
+            now,
+          ),
           adminTitle:
             payload.intent === "submit"
               ? `Unverified project uploaded: "${inp.title}"`
               : `Project edited by ${profile.full_name}`,
-          adminBody: `${profile.full_name} (${inp.departmentCode}) updated "${inp.title}".`,
+          adminBody: withNotificationDateMessage(
+            `${profile.full_name} (${inp.departmentCode}) updated "${inp.title}".`,
+            now,
+          ),
           href: `/projects/${payload.existingId}`,
         });
+
+        if (payload.intent === "submit") {
+          await notifyFollowersProjectUploaded({
+            supabase,
+            ownerId: user.id,
+            ownerName: profile.full_name,
+            projectId: payload.existingId,
+            projectTitle: inp.title,
+            departmentCode: inp.departmentCode,
+            now,
+          });
+        }
 
         return NextResponse.json({ ok: true, id: payload.existingId });
       }
@@ -476,19 +671,49 @@ export async function POST(request: Request) {
         type: payload.intent === "submit" ? "project.status_changed" : "project.uploaded",
         userTitle:
           payload.intent === "submit"
-            ? `"${inp.title}" uploaded as Unverified`
+            ? `Project uploaded: "${inp.title}"`
             : `Project draft saved: "${inp.title}"`,
-        userBody:
+        userBody: withNotificationDateMessage(
           payload.intent === "submit"
             ? "Listed under Unverified until an admin marks it In Review or Verified."
             : "Saved to Drafts in Your Projects. Upload anytime when ready.",
+          now,
+        ),
         adminTitle:
           payload.intent === "submit"
             ? `New unverified project uploaded by ${profile.full_name}`
             : `New project draft created by ${profile.full_name}`,
-        adminBody: `"${inp.title}" (${inp.departmentCode}) — status: ${status}.`,
+        adminBody: withNotificationDateMessage(
+          `"${inp.title}" (${inp.departmentCode}) — status: ${status}.`,
+          now,
+        ),
         href: `/projects/${id}`,
       });
+
+      if (payload.intent === "submit") {
+        await notifyFollowersProjectUploaded({
+          supabase,
+          ownerId: user.id,
+          ownerName: profile.full_name,
+          projectId: id,
+          projectTitle: inp.title,
+          departmentCode: inp.departmentCode,
+          now,
+        });
+        const matchedDomain = GUILD_DOMAINS.find((d) => d.slug === inp.categorySlug);
+        if (matchedDomain) {
+          await notifyGuildDomainMembersOnUpload({
+            supabase,
+            ownerId: user.id,
+            ownerName: profile.full_name,
+            domainSlug: matchedDomain.slug,
+            domainName: matchedDomain.name,
+            projectTitle: inp.title,
+            href: `/projects/${id}`,
+            now,
+          });
+        }
+      }
 
       return NextResponse.json({ ok: true, id });
     }
@@ -505,7 +730,7 @@ export async function POST(request: Request) {
         })
         .eq("id", payload.projectId)
         .eq("owner_id", user.id)
-        .select("id, title, department_code")
+        .select("id, title, department_code, tags")
         .single();
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
 
@@ -513,12 +738,48 @@ export async function POST(request: Request) {
         supabase,
         userId: user.id,
         type: "project.status_changed",
-        userTitle: `"${submittedRow.title}" uploaded as Unverified`,
-        userBody: "Listed under Unverified until an admin starts review.",
+        userTitle: `Project uploaded: "${submittedRow.title}"`,
+        userBody: withNotificationDateMessage(
+          "Listed under Unverified until an admin starts review.",
+          now,
+        ),
         adminTitle: `Unverified project uploaded: "${submittedRow.title}"`,
-        adminBody: `${profile.full_name} (${submittedRow.department_code}) uploaded "${submittedRow.title}" to Unverified.`,
+        adminBody: withNotificationDateMessage(
+          `${profile.full_name} (${submittedRow.department_code}) uploaded "${submittedRow.title}" to Unverified.`,
+          now,
+        ),
         href: `/projects/${submittedRow.id}`,
       });
+
+      await notifyFollowersProjectUploaded({
+        supabase,
+        ownerId: user.id,
+        ownerName: profile.full_name,
+        projectId: submittedRow.id,
+        projectTitle: submittedRow.title,
+        departmentCode: submittedRow.department_code,
+        now,
+      });
+
+      const firstTagSlug = Array.isArray(submittedRow.tags)
+        ? (submittedRow.tags.find((t: { kind?: string; slug?: string }) => t?.kind === "category")
+            ?.slug as string | undefined)
+        : undefined;
+      const matchedDomain = firstTagSlug
+        ? GUILD_DOMAINS.find((d) => d.slug === firstTagSlug)
+        : undefined;
+      if (matchedDomain) {
+        await notifyGuildDomainMembersOnUpload({
+          supabase,
+          ownerId: user.id,
+          ownerName: profile.full_name,
+          domainSlug: matchedDomain.slug,
+          domainName: matchedDomain.name,
+          projectTitle: submittedRow.title,
+          href: `/projects/${submittedRow.id}`,
+          now,
+        });
+      }
 
       return NextResponse.json({ ok: true });
     }
@@ -677,22 +938,40 @@ export async function POST(request: Request) {
     }
 
     case "toggleFollowPeer": {
-      const { data: existing } = await supabase
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const { data: existing, error: lookupFollowErr } = await dbClient
         .from("peer_follows")
         .select("follower_id")
         .eq("follower_id", user.id)
         .eq("following_id", payload.targetUserId)
         .maybeSingle();
+      if (lookupFollowErr) {
+        return NextResponse.json({ ok: false, error: lookupFollowErr.message }, { status: 400 });
+      }
       if (existing) {
-        await supabase
+        const { error: unfollowErr } = await dbClient
           .from("peer_follows")
           .delete()
           .eq("follower_id", user.id)
           .eq("following_id", payload.targetUserId);
+        if (unfollowErr) {
+          return NextResponse.json({ ok: false, error: unfollowErr.message }, { status: 400 });
+        }
       } else {
-        await supabase
+        const { error: followErr } = await dbClient
           .from("peer_follows")
           .insert({ follower_id: user.id, following_id: payload.targetUserId });
+        if (followErr) {
+          return NextResponse.json({ ok: false, error: followErr.message }, { status: 400 });
+        }
+        const now = new Date().toISOString();
+        await dbClient.from("notifications").insert({
+          user_id: payload.targetUserId,
+          type: "network.new_follower",
+          title: `${profile.full_name} started following you`,
+          body: withNotificationDateMessage("Connect back in Campus Networking.", now),
+          href: "/network",
+        });
       }
       return NextResponse.json({ ok: true });
     }
@@ -726,30 +1005,103 @@ export async function POST(request: Request) {
       const escapedEmail = targetEmail.replace(/[\\%_]/g, "\\$&");
       const lookupClient = createAdminSupabaseClient() ?? supabase;
 
-      const [{ data: team }, { data: proj }, { data: targetProfile }] = await Promise.all([
-        supabase.from("teams").select("name").eq("id", payload.teamId).maybeSingle(),
-        payload.projectId
-          ? supabase.from("projects").select("title").eq("id", payload.projectId).maybeSingle()
-          : Promise.resolve({ data: null }),
-        lookupClient
-          .from("profiles")
-          .select("id, full_name, email")
-          .ilike("email", escapedEmail)
-          .maybeSingle(),
-      ]);
+      const [{ data: team }, { data: proj }, { data: targetProfile }, { data: existingPending }] =
+        await Promise.all([
+          supabase.from("teams").select("name").eq("id", payload.teamId).maybeSingle(),
+          payload.projectId
+            ? supabase.from("projects").select("title").eq("id", payload.projectId).maybeSingle()
+            : Promise.resolve({ data: null }),
+          lookupClient
+            .from("profiles")
+            .select("id, full_name, email")
+            .ilike("email", escapedEmail)
+            .maybeSingle(),
+          lookupClient
+            .from("team_invites")
+            .select("id, status")
+            .eq("team_id", payload.teamId)
+            .ilike("email", escapedEmail)
+            .eq("status", "pending")
+            .limit(1)
+            .maybeSingle(),
+        ]);
 
+      if (existingPending) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Cannot send invitation as invitation is already sent for this team.",
+          },
+          { status: 400 },
+        );
+      }
+
+      if (targetProfile?.id) {
+        const { data: existingMember } = await lookupClient
+          .from("team_members")
+          .select("id")
+          .eq("team_id", payload.teamId)
+          .eq("user_id", targetProfile.id)
+          .maybeSingle();
+
+        if (existingMember) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: "Cannot send invitation: this user is already a member of this team.",
+            },
+            { status: 400 },
+          );
+        }
+      }
+
+      const teamName = team?.name ?? "Student Team";
+      const roleLabel = payload.roleLabel?.trim() || "Collaborator";
+      const inviteeDisplay = targetProfile?.full_name ?? (payload.inviteeName?.trim() || targetEmail);
       const { error } = await supabase.from("team_invites").insert({
         team_id: payload.teamId,
-        team_name: team?.name ?? "Student Team",
+        team_name: teamName,
         project_id: payload.projectId ?? null,
         project_title: proj?.title ?? null,
         email: targetProfile?.email ?? payload.email.trim(),
         invitee_name: targetProfile?.full_name ?? (payload.inviteeName?.trim() || null),
-        role_label: payload.roleLabel?.trim() || "Collaborator",
+        role_label: roleLabel,
         invited_by: user.id,
         invited_by_name: profile.full_name,
       });
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+
+      const now = new Date().toISOString();
+      const notifyClient = createAdminSupabaseClient() ?? supabase;
+      const inviteNotifications: {
+        user_id: string;
+        type: string;
+        title: string;
+        body: string;
+        href: string;
+      }[] = [
+        {
+          user_id: user.id,
+          type: "team.invite_sent_confirmation",
+          title: `Invitation sent to ${inviteeDisplay} for ${teamName}`,
+          body: withNotificationDateMessage(`Role: ${roleLabel}`, now),
+          href: "/teams",
+        },
+      ];
+      if (targetProfile?.id && targetProfile.id !== user.id) {
+        inviteNotifications.push({
+          user_id: targetProfile.id,
+          type: "team.invite_sent",
+          title: `${profile.full_name} invited you to collaborate on ${teamName}`,
+          body: withNotificationDateMessage(
+            `Role: ${roleLabel}${proj?.title ? ` · Project: ${proj.title}` : ""}`,
+            now,
+          ),
+          href: "/teams",
+        });
+      }
+      await notifyClient.from("notifications").insert(inviteNotifications);
+
       return NextResponse.json({ ok: true });
     }
 
@@ -775,6 +1127,26 @@ export async function POST(request: Request) {
           { onConflict: "team_id,user_id" },
         );
       }
+
+      if (inv?.invited_by && inv.invited_by !== user.id) {
+        const now = new Date().toISOString();
+        const notifyClient = createAdminSupabaseClient() ?? supabase;
+        await notifyClient.from("notifications").insert({
+          user_id: inv.invited_by,
+          type: payload.decision === "accept" ? "team.invite_accepted" : "team.invite_declined",
+          title:
+            payload.decision === "accept"
+              ? `${profile.full_name} accepted your invitation to ${inv.team_name}`
+              : `${profile.full_name} declined your invitation to ${inv.team_name}`,
+          body: withNotificationDateMessage(
+            payload.decision === "accept"
+              ? `Joined as ${inv.role_label ?? "Collaborator"}`
+              : `Invitation for ${inv.team_name}`,
+            now,
+          ),
+          href: "/teams",
+        });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -784,6 +1156,749 @@ export async function POST(request: Request) {
         .delete()
         .eq("id", payload.inviteId)
         .eq("invited_by", user.id);
+      return NextResponse.json({ ok: true });
+    }
+
+    case "removeTeamMember": {
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const [{ data: team }, { data: callerMember }, { data: targetMember }] = await Promise.all([
+        dbClient
+          .from("teams")
+          .select("id, name, created_by")
+          .eq("id", payload.teamId)
+          .maybeSingle(),
+        dbClient
+          .from("team_members")
+          .select("role")
+          .eq("team_id", payload.teamId)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        dbClient
+          .from("team_members")
+          .select("user_id, name, role")
+          .eq("team_id", payload.teamId)
+          .eq("user_id", payload.memberId)
+          .maybeSingle(),
+      ]);
+
+      if (!team) {
+        return NextResponse.json({ ok: false, error: "Team not found." }, { status: 404 });
+      }
+      const isLead = team.created_by === user.id || callerMember?.role === "lead";
+      if (!isLead) {
+        return NextResponse.json(
+          { ok: false, error: "Only the team lead can remove members." },
+          { status: 403 },
+        );
+      }
+      if (!targetMember) {
+        return NextResponse.json({ ok: false, error: "Member not found in this team." }, { status: 404 });
+      }
+      if (targetMember.user_id === team.created_by || targetMember.role === "lead") {
+        return NextResponse.json(
+          { ok: false, error: "Team Lead cannot be removed from their own team." },
+          { status: 400 },
+        );
+      }
+
+      const { error: delErr } = await dbClient
+        .from("team_members")
+        .delete()
+        .eq("team_id", payload.teamId)
+        .eq("user_id", payload.memberId);
+
+      if (delErr) {
+        return NextResponse.json({ ok: false, error: delErr.message }, { status: 400 });
+      }
+
+      const { data: removedProfile } = await dbClient
+        .from("profiles")
+        .select("email, full_name")
+        .eq("id", payload.memberId)
+        .maybeSingle();
+
+      let updatedAnyInviteRecord = false;
+
+      if (removedProfile?.email) {
+        const escapedRemovedEmail = removedProfile.email.trim().toLowerCase().replace(/[\\%_]/g, "\\$&");
+        const { data: updatedTeamInvs, error: teamInvUpdErr } = await dbClient
+          .from("team_invites")
+          .update({ status: "removed" })
+          .eq("team_id", payload.teamId)
+          .ilike("email", escapedRemovedEmail)
+          .select("id");
+
+        if (!teamInvUpdErr && updatedTeamInvs && updatedTeamInvs.length > 0) {
+          updatedAnyInviteRecord = true;
+        } else if (teamInvUpdErr) {
+          // Graceful fallback if 20261221000007_invite_removed_status.sql hasn't run yet
+          const { data: fallbackInvs } = await dbClient
+            .from("team_invites")
+            .update({ status: "expired" })
+            .eq("team_id", payload.teamId)
+            .ilike("email", escapedRemovedEmail)
+            .select("id");
+          if (fallbackInvs && fallbackInvs.length > 0) {
+            updatedAnyInviteRecord = true;
+          }
+        }
+      }
+
+      // Also mark any matching Guild collaboration invite as 'removed' so it shows cleanly in Sent/Received Invitations
+      const escapedTeamName = team.name.trim().replace(/[\\%_]/g, "\\$&");
+      const { data: teamGuildPosts } = await dbClient
+        .from("guild_posts")
+        .select("id")
+        .or(`team_id.eq.${payload.teamId},team_name.ilike.${escapedTeamName}`);
+
+      const guildPostIds = (teamGuildPosts ?? []).map((gp) => gp.id as string).filter(Boolean);
+      if (guildPostIds.length > 0) {
+        const { data: updatedGuildInvs, error: guildUpdErr } = await dbClient
+          .from("guild_collab_invites")
+          .update({ status: "removed" })
+          .in("guild_post_id", guildPostIds)
+          .eq("applicant_id", payload.memberId)
+          .select("id");
+
+        if (!guildUpdErr && updatedGuildInvs && updatedGuildInvs.length > 0) {
+          updatedAnyInviteRecord = true;
+        } else if (guildUpdErr) {
+          const { data: fallbackGuildInvs } = await dbClient
+            .from("guild_collab_invites")
+            .update({ status: "expired" })
+            .in("guild_post_id", guildPostIds)
+            .eq("applicant_id", payload.memberId)
+            .select("id");
+          if (fallbackGuildInvs && fallbackGuildInvs.length > 0) {
+            updatedAnyInviteRecord = true;
+          }
+        }
+      }
+
+      // Ensure removal always appears in Sent or Received Team Invitations even if original invite row was missing
+      if (!updatedAnyInviteRecord && removedProfile?.email) {
+        const { error: insertRemovedErr } = await dbClient.from("team_invites").insert({
+          team_id: payload.teamId,
+          team_name: team.name,
+          email: removedProfile.email,
+          invitee_name: removedProfile.full_name ?? targetMember.name,
+          role_label: "Removed Member",
+          invited_by: user.id,
+          invited_by_name: profile.full_name,
+          status: "removed",
+        });
+        if (insertRemovedErr) {
+          await dbClient.from("team_invites").insert({
+            team_id: payload.teamId,
+            team_name: team.name,
+            email: removedProfile.email,
+            invitee_name: removedProfile.full_name ?? targetMember.name,
+            role_label: "Removed Member",
+            invited_by: user.id,
+            invited_by_name: profile.full_name,
+            status: "expired",
+          });
+        }
+      }
+
+      const now = new Date().toISOString();
+      await dbClient.from("notifications").insert({
+        user_id: payload.memberId,
+        type: "team.member_removed",
+        title: `Removed from team "${team.name}"`,
+        body: withNotificationDateMessage(
+          `${profile.full_name} removed you from ${team.name}.`,
+          now,
+        ),
+        href: "/teams",
+      });
+
+      return NextResponse.json({ ok: true });
+    }
+
+    case "updateTeamMemberRole": {
+      const nextRoleLabel = payload.roleLabel.trim();
+      if (nextRoleLabel.length < 2) {
+        return NextResponse.json(
+          { ok: false, error: "Enter a valid role title (at least 2 characters)." },
+          { status: 400 },
+        );
+      }
+
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const [{ data: team }, { data: callerMember }] = await Promise.all([
+        dbClient
+          .from("teams")
+          .select("id, name, created_by")
+          .eq("id", payload.teamId)
+          .maybeSingle(),
+        dbClient
+          .from("team_members")
+          .select("role")
+          .eq("team_id", payload.teamId)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+      ]);
+
+      if (!team) {
+        return NextResponse.json({ ok: false, error: "Team not found." }, { status: 404 });
+      }
+      const isLead = team.created_by === user.id || callerMember?.role === "lead";
+      if (!isLead) {
+        return NextResponse.json(
+          { ok: false, error: "Only the team lead can edit member roles." },
+          { status: 403 },
+        );
+      }
+
+      const { error: updErr } = await dbClient
+        .from("team_members")
+        .update({ role_label: nextRoleLabel })
+        .eq("team_id", payload.teamId)
+        .eq("user_id", payload.memberId);
+
+      if (updErr) {
+        return NextResponse.json({ ok: false, error: updErr.message }, { status: 400 });
+      }
+
+      if (payload.memberId !== user.id) {
+        const now = new Date().toISOString();
+        await dbClient.from("notifications").insert({
+          user_id: payload.memberId,
+          type: "team.role_updated",
+          title: `Role updated in ${team.name}`,
+          body: withNotificationDateMessage(
+            `${profile.full_name} updated your role to "${nextRoleLabel}".`,
+            now,
+          ),
+          href: "/teams",
+        });
+      }
+
+      return NextResponse.json({ ok: true });
+    }
+
+    case "createGuildPost": {
+      const domain = GUILD_DOMAINS.find((d) => d.slug === payload.domainSlug);
+      if (!domain) {
+        return NextResponse.json({ ok: false, error: "Select a valid Guild domain." }, { status: 400 });
+      }
+      const teamName = payload.teamName.trim();
+      if (teamName.length < 2) {
+        return NextResponse.json({ ok: false, error: "Team name is mandatory." }, { status: 400 });
+      }
+      const contactPhone = (profile.phone ?? payload.contactPhone ?? "").trim();
+      const phoneErr = validatePhoneNumber(contactPhone);
+      if (phoneErr) {
+        return NextResponse.json(
+          { ok: false, error: "A valid contact number on your profile is required. Please add it in Edit Profile first." },
+          { status: 400 },
+        );
+      }
+      const projectTitle = payload.projectTitle.trim();
+      if (projectTitle.length < 2) {
+        return NextResponse.json({ ok: false, error: "Project title is required." }, { status: 400 });
+      }
+      const problemStatement = (payload.problemStatement ?? "").trim();
+      if (problemStatement.length < 15) {
+        return NextResponse.json(
+          { ok: false, error: "Please enter the problem statement (min 15 chars)." },
+          { status: 400 },
+        );
+      }
+      const abstractText = payload.abstract.trim();
+      if (abstractText.length < 15) {
+        return NextResponse.json(
+          { ok: false, error: "Please describe your project abstract (min 15 chars)." },
+          { status: 400 },
+        );
+      }
+      const subject = payload.subject.trim();
+      if (subject.length < 5) {
+        return NextResponse.json(
+          { ok: false, error: "Please enter the guidance / help needed (min 5 chars)." },
+          { status: 400 },
+        );
+      }
+
+      // Team is NOT created yet on upload; it is created & shown on Teams only when Admin verifies this project.
+      const insertPayload: Record<string, unknown> = {
+        domain_slug: domain.slug,
+        domain_name: domain.name,
+        author_id: user.id,
+        department_code: payload.departmentCode || profile.department_code || "CSE",
+        team_id: null,
+        team_name: teamName,
+        contact_phone: contactPhone,
+        project_id: payload.projectId ?? null,
+        project_title: projectTitle,
+        problem_statement: problemStatement,
+        subject,
+        abstract: abstractText,
+        repo_url: payload.repoUrl?.trim() || null,
+        status: "pending_verification",
+      };
+
+      let { data: guildPost, error: guildErr } = await supabase
+        .from("guild_posts")
+        .insert(insertPayload)
+        .select("id")
+        .single();
+
+      if (guildErr && guildErr.message.toLowerCase().includes("problem_statement")) {
+        const fallbackPayload = { ...insertPayload };
+        delete fallbackPayload.problem_statement;
+        ({ data: guildPost, error: guildErr } = await supabase
+          .from("guild_posts")
+          .insert(fallbackPayload)
+          .select("id")
+          .single());
+      }
+
+      if (guildErr || !guildPost) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              guildErr?.message ??
+              "Failed to submit Guild project. Make sure the Guilds SQL migration has been run in Supabase.",
+          },
+          { status: 400 },
+        );
+      }
+
+      const now = new Date().toISOString();
+      await notifyUserAndAdmins({
+        supabase,
+        userId: user.id,
+        type: "guild.submitted",
+        userTitle: `Guild project submitted: "${projectTitle}"`,
+        userBody: withNotificationDateMessage(
+          `Submitted to ${domain.name} (Team: ${teamName}) for Admin Verification.`,
+          now,
+        ),
+        adminTitle: `New Guild verification request in ${domain.name}`,
+        adminBody: withNotificationDateMessage(
+          `${profile.full_name} (${teamName}) submitted "${projectTitle}": ${subject}`,
+          now,
+        ),
+        href: `/guilds/${domain.slug}`,
+      });
+
+      // Notify users following this uploader (peer_follows) AND users joined to this Guild domain
+      await Promise.all([
+        notifyFollowersProjectUploaded({
+          supabase,
+          ownerId: user.id,
+          ownerName: profile.full_name,
+          projectId: guildPost.id,
+          projectTitle,
+          departmentCode: domain.name,
+          now,
+        }),
+        notifyGuildDomainMembersOnUpload({
+          supabase,
+          ownerId: user.id,
+          ownerName: profile.full_name,
+          domainSlug: domain.slug,
+          domainName: domain.name,
+          projectTitle,
+          href: `/guilds/${domain.slug}`,
+          now,
+        }),
+      ]);
+
+      return NextResponse.json({ ok: true, id: guildPost.id });
+    }
+
+    case "toggleGuildMembership": {
+      const domain = GUILD_DOMAINS.find((d) => d.slug === payload.domainSlug);
+      if (!domain) {
+        return NextResponse.json({ ok: false, error: "Invalid Guild domain." }, { status: 400 });
+      }
+
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const { data: existing, error: checkErr } = await dbClient
+        .from("guild_memberships")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .eq("domain_slug", domain.slug)
+        .maybeSingle();
+
+      if (checkErr) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Guild memberships table is missing. Run supabase/migrations/20261221000005_guild_memberships.sql in Supabase SQL Editor.",
+          },
+          { status: 400 },
+        );
+      }
+
+      const now = new Date().toISOString();
+      if (existing) {
+        const { error: delErr } = await dbClient
+          .from("guild_memberships")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("domain_slug", domain.slug);
+        if (delErr) {
+          return NextResponse.json({ ok: false, error: delErr.message }, { status: 400 });
+        }
+        return NextResponse.json({ ok: true, joined: false });
+      }
+
+      const { error: insErr } = await dbClient.from("guild_memberships").insert({
+        user_id: user.id,
+        domain_slug: domain.slug,
+      });
+      if (insErr) {
+        return NextResponse.json({ ok: false, error: insErr.message }, { status: 400 });
+      }
+
+      await dbClient.from("notifications").insert({
+        user_id: user.id,
+        type: "guild.joined",
+        title: `Joined ${domain.name} Guild`,
+        body: withNotificationDateMessage(
+          `You will be notified when builders upload new projects in ${domain.name}.`,
+          now,
+        ),
+        href: `/guilds/${domain.slug}`,
+      });
+
+      return NextResponse.json({ ok: true, joined: true });
+    }
+
+    case "sendGuildCollabInvite": {
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const { data: post } = await dbClient
+        .from("guild_posts")
+        .select("*")
+        .eq("id", payload.guildPostId)
+        .maybeSingle();
+
+      if (!post || post.status !== "verified") {
+        return NextResponse.json(
+          { ok: false, error: "This verified Guild project is unavailable." },
+          { status: 404 },
+        );
+      }
+      if (post.author_id === user.id) {
+        return NextResponse.json(
+          { ok: false, error: "You cannot send a collaboration invite to your own submission." },
+          { status: 400 },
+        );
+      }
+
+      const [{ data: ownerProfile }, { data: tplRow }, { data: existingInvite }] =
+        await Promise.all([
+          dbClient
+            .from("profiles")
+            .select("full_name, email, roll_number")
+            .eq("id", post.author_id)
+            .maybeSingle(),
+          dbClient
+            .from("guild_email_templates")
+            .select("subject_template, body_template")
+            .eq("key", "guild_collab_invite")
+            .maybeSingle(),
+          dbClient
+            .from("guild_collab_invites")
+            .select("id, email_subject, email_body, created_at, updated_at, status")
+            .eq("guild_post_id", payload.guildPostId)
+            .eq("applicant_id", user.id)
+            .maybeSingle(),
+        ]);
+
+      const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+      let isResendAfterCooldown = false;
+
+      if (existingInvite) {
+        const lastSentIso =
+          (existingInvite.updated_at as string | null) ??
+          (existingInvite.created_at as string | null);
+        const lastSentMs = lastSentIso ? new Date(lastSentIso).getTime() : 0;
+        const elapsedMs = Number.isFinite(lastSentMs) ? Date.now() - lastSentMs : TWO_DAYS_MS;
+
+        if (elapsedMs < TWO_DAYS_MS) {
+          const remainingMs = TWO_DAYS_MS - elapsedMs;
+          const totalMinutes = Math.ceil(remainingMs / 60_000);
+          const days = Math.floor(totalMinutes / (24 * 60));
+          const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+          const mins = totalMinutes % 60;
+          const remainingLabel =
+            days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Invite is locked for 2 days after sending. You can resend in ${remainingLabel}.`,
+            },
+            { status: 429 },
+          );
+        }
+        isResendAfterCooldown = true;
+      }
+
+      const ownerName = (ownerProfile?.full_name as string | null) ?? "Project Lead";
+      const ownerEmail = (ownerProfile?.email as string | null) ?? "";
+      const template = tplRow
+        ? {
+            subjectTemplate: tplRow.subject_template as string,
+            bodyTemplate: tplRow.body_template as string,
+          }
+        : DEFAULT_GUILD_INVITE_TEMPLATE;
+
+      const vars: Record<string, string> = {
+        "{{owner_name}}": ownerName,
+        "{{applicant_name}}": profile.full_name,
+        "{{applicant_roll_number}}": profile.roll_number || "N/A",
+        "{{applicant_department}}": profile.department_code || "SVCE",
+        "{{applicant_email}}": profile.email || user.email || "",
+        "{{applicant_phone}}": profile.phone || "Not provided",
+        "{{project_title}}": post.project_title as string,
+        "{{team_name}}": post.team_name as string,
+        "{{domain_name}}": post.domain_name as string,
+      };
+
+      const renderTemplate = (raw: string) =>
+        Object.entries(vars).reduce((acc, [token, val]) => acc.split(token).join(val), raw);
+
+      const emailSubject = renderTemplate(template.subjectTemplate);
+      const emailBody = renderTemplate(template.bodyTemplate);
+      const now = new Date().toISOString();
+
+      if (isResendAfterCooldown && existingInvite) {
+        const { error: resendErr } = await dbClient
+          .from("guild_collab_invites")
+          .update({
+            applicant_name: profile.full_name,
+            applicant_roll_number: profile.roll_number ?? "",
+            applicant_email: profile.email || user.email || "",
+            email_subject: emailSubject,
+            email_body: emailBody,
+            status: "pending",
+            created_at: now,
+            updated_at: now,
+          })
+          .eq("id", existingInvite.id);
+
+        if (resendErr) {
+          return NextResponse.json({ ok: false, error: resendErr.message }, { status: 400 });
+        }
+      } else {
+        const { error: invErr } = await supabase.from("guild_collab_invites").insert({
+          guild_post_id: payload.guildPostId,
+          applicant_id: user.id,
+          applicant_name: profile.full_name,
+          applicant_roll_number: profile.roll_number ?? "",
+          applicant_email: profile.email || user.email || "",
+          email_subject: emailSubject,
+          email_body: emailBody,
+        });
+
+        if (invErr) {
+          return NextResponse.json({ ok: false, error: invErr.message }, { status: 400 });
+        }
+      }
+
+      await dbClient.from("notifications").insert([
+        {
+          user_id: post.author_id,
+          type: "guild.collab_invite",
+          title: `${profile.full_name} (${profile.roll_number || "Student"}) is interested in "${post.project_title}"`,
+          body: withNotificationDateMessage(
+            `Domain: ${post.domain_name} · Team: ${post.team_name} · Contact: ${profile.email || user.email || ""}`,
+            now,
+          ),
+          href: `/guilds/${post.domain_slug}`,
+        },
+        {
+          user_id: user.id,
+          type: "guild.collab_invite_sent",
+          title: `Collaboration interest ${isResendAfterCooldown ? "resent" : "sent"} for "${post.project_title}"`,
+          body: withNotificationDateMessage(`Sent to ${ownerName} (${post.team_name})`, now),
+          href: `/guilds/${post.domain_slug}`,
+        },
+      ]);
+
+      // Deliver real outbound email when Resend or Webhook is configured
+      let emailDelivered = false;
+      const resendApiKey = process.env.RESEND_API_KEY?.trim();
+      const resendFrom = process.env.RESEND_FROM_EMAIL?.trim() || "Build-X <onboarding@resend.dev>";
+      const webhookUrl = process.env.GUILD_EMAIL_WEBHOOK_URL?.trim();
+
+      if (resendApiKey && ownerEmail) {
+        try {
+          const emailRes = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${resendApiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              from: resendFrom,
+              to: [ownerEmail],
+              reply_to: profile.email || user.email || undefined,
+              subject: emailSubject,
+              text: emailBody,
+            }),
+          });
+          emailDelivered = emailRes.ok;
+        } catch {
+          emailDelivered = false;
+        }
+      } else if (webhookUrl && ownerEmail) {
+        try {
+          const hookRes = await fetch(webhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to: ownerEmail,
+              toName: ownerName,
+              replyTo: profile.email || user.email || "",
+              subject: emailSubject,
+              text: emailBody,
+            }),
+          });
+          emailDelivered = hookRes.ok;
+        } catch {
+          emailDelivered = false;
+        }
+      }
+
+      const gmailUrl = ownerEmail
+        ? `https://mail.google.com/mail/u/0/?fs=1&to=${encodeURIComponent(ownerEmail)}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}&tf=cm`
+        : null;
+      const mailtoUrl = ownerEmail
+        ? `mailto:${encodeURIComponent(ownerEmail)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`
+        : null;
+
+      return NextResponse.json({
+        ok: true,
+        alreadySent: isResendAfterCooldown,
+        ownerName,
+        ownerEmail,
+        subject: emailSubject,
+        body: emailBody,
+        gmailUrl,
+        mailtoUrl,
+        emailDelivered,
+      });
+    }
+
+    case "respondGuildInvite": {
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const { data: guildInv } = await dbClient
+        .from("guild_collab_invites")
+        .select("*")
+        .eq("id", payload.inviteId)
+        .maybeSingle();
+
+      if (!guildInv) {
+        return NextResponse.json({ ok: false, error: "Invitation not found." }, { status: 404 });
+      }
+
+      const { data: post } = await dbClient
+        .from("guild_posts")
+        .select("*")
+        .eq("id", guildInv.guild_post_id)
+        .maybeSingle();
+
+      if (!post || post.author_id !== user.id) {
+        return NextResponse.json(
+          { ok: false, error: "Only the project lead can respond to this request." },
+          { status: 403 },
+        );
+      }
+
+      const nextStatus = payload.decision === "accept" ? "accepted" : "declined";
+      const { error: updErr } = await dbClient
+        .from("guild_collab_invites")
+        .update({ status: nextStatus })
+        .eq("id", payload.inviteId);
+
+      if (updErr) {
+        return NextResponse.json({ ok: false, error: updErr.message }, { status: 400 });
+      }
+
+      if (payload.decision === "accept") {
+        let resolvedTeamId = post.team_id as string | null;
+        if (!resolvedTeamId) {
+          const teamName = (post.team_name as string).trim();
+          const newTeamId = crypto.randomUUID();
+          const slug = `${slugify(teamName) || "team"}-${newTeamId.slice(0, 6)}`;
+          const { error: tErr } = await dbClient.from("teams").insert({
+            id: newTeamId,
+            name: teamName,
+            slug,
+            description: `${post.domain_name} Guild · ${post.project_title}`,
+            department_code: post.department_code || profile.department_code || null,
+            created_by: user.id,
+          });
+          if (!tErr) {
+            resolvedTeamId = newTeamId;
+            await dbClient
+              .from("guild_posts")
+              .update({ team_id: resolvedTeamId })
+              .eq("id", post.id);
+          }
+        }
+
+        if (resolvedTeamId) {
+          await dbClient.from("team_members").upsert(
+            [
+              {
+                team_id: resolvedTeamId,
+                user_id: user.id,
+                name: profile.full_name,
+                roll_number: profile.roll_number ?? "",
+                role: "lead",
+                role_label: "Team Lead",
+              },
+              {
+                team_id: resolvedTeamId,
+                user_id: guildInv.applicant_id,
+                name: guildInv.applicant_name,
+                roll_number: guildInv.applicant_roll_number ?? "",
+                role: "member",
+                role_label: "Guild Collaborator",
+              },
+            ],
+            { onConflict: "team_id,user_id" },
+          );
+        }
+      }
+
+      const now = new Date().toISOString();
+      await dbClient.from("notifications").insert({
+        user_id: guildInv.applicant_id,
+        type: payload.decision === "accept" ? "team.invite_accepted" : "team.invite_declined",
+        title:
+          payload.decision === "accept"
+            ? `${profile.full_name} accepted your request to join "${post.team_name}"`
+            : `${profile.full_name} declined your request for "${post.team_name}"`,
+        body: withNotificationDateMessage(
+          `Project: ${post.project_title} · Domain: ${post.domain_name}`,
+          now,
+        ),
+        href: "/teams",
+      });
+
+      return NextResponse.json({ ok: true });
+    }
+
+    case "revokeGuildInvite": {
+      const dbClient = createAdminSupabaseClient() ?? supabase;
+      const { error: delErr } = await dbClient
+        .from("guild_collab_invites")
+        .delete()
+        .eq("id", payload.inviteId)
+        .eq("applicant_id", user.id);
+      if (delErr) {
+        return NextResponse.json({ ok: false, error: delErr.message }, { status: 400 });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -829,11 +1944,12 @@ export async function POST(request: Request) {
         body: payload.abstract.trim(),
       });
 
+      const now = new Date().toISOString();
       await supabase.from("notifications").insert({
         user_id: user.id,
         type: "guidance.created",
         title: `Guidance ticket #${created.number} submitted`,
-        body: created.subject,
+        body: withNotificationDateMessage(created.subject, now),
         href: "/projects/new?mode=guidance",
       });
 

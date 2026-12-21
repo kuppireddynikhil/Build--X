@@ -47,6 +47,7 @@ const STATUS_VARIANTS: Record<string, BadgeVariant> = {
   accepted: "success",
   declined: "muted",
   expired: "muted",
+  removed: "danger",
 };
 
 export function statusLabel(status: string) {

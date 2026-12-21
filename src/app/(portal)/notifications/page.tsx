@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/components/ui/sonner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { pruneExpiredNotifications } from "@/lib/notifications";
 import { useStudentStore } from "@/lib/student-store";
-import { cn, timeAgo } from "@/lib/utils";
+import { cn, formatDateTime, timeAgo } from "@/lib/utils";
 import { Bell, CheckCheck, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -16,15 +17,16 @@ export default function NotificationsPage() {
   const { state, actions } = useStudentStore();
   const [filter, setFilter] = useState<"all" | "unread">("all");
 
-  const unreadCount = state.notifications.filter((n) => !n.readAt).length;
+  const recentNotifications = pruneExpiredNotifications(state.notifications);
+  const unreadCount = recentNotifications.filter((n) => !n.readAt).length;
   const visible =
-    filter === "unread" ? state.notifications.filter((n) => !n.readAt) : state.notifications;
+    filter === "unread" ? recentNotifications.filter((n) => !n.readAt) : recentNotifications;
 
   return (
     <div className="grid max-w-4xl gap-6">
       <PageHeader
         title="Notifications"
-        description="Real-time alerts for project reviews, mentor replies, team invites, and campus followers."
+        description="Real-time alerts for project status, team invites, followed peers, and organization events. Notifications remain visible for 10 days."
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Notifications" }]}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -82,7 +84,9 @@ export default function NotificationsPage() {
                     <p className={cn("text-sm", !n.readAt && "font-semibold")}>{n.title}</p>
                   </div>
                   {n.body ? <p className="text-muted-foreground text-xs">{n.body}</p> : null}
-                  <p className="text-muted-foreground text-[11px]">{timeAgo(n.createdAt)}</p>
+                  <p className="text-muted-foreground text-[11px]">
+                    {formatDateTime(n.createdAt)} · {timeAgo(n.createdAt)}
+                  </p>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">

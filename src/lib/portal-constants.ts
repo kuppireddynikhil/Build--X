@@ -1,4 +1,10 @@
-import type { FaqItem, NotificationPreferenceItem, TagOption, TechOption } from "./types";
+import type {
+  FaqItem,
+  GuildDomainOption,
+  NotificationPreferenceItem,
+  TagOption,
+  TechOption,
+} from "./types";
 
 /**
  * UI taxonomy options and preference keys (no hardcoded user, project, organization,
@@ -13,6 +19,90 @@ export const CATEGORY_TAGS: TagOption[] = [
   { slug: "robotics", name: "Robotics", kind: "category" },
   { slug: "sustainability", name: "Sustainability", kind: "category" },
 ];
+
+export const GUILD_DOMAINS: GuildDomainOption[] = [
+  {
+    slug: "ai-ml",
+    name: "AI & Machine Learning",
+    description:
+      "LLMs, RAG chatbots, computer vision, predictive modeling, and intelligent agent integrations.",
+  },
+  {
+    slug: "iot",
+    name: "IoT & Embedded Systems",
+    description:
+      "ESP32, Arduino, LoRaWAN telemetry, edge sensors, and real-time hardware monitoring builds.",
+  },
+  {
+    slug: "healthcare",
+    name: "Healthcare & MedTech",
+    description:
+      "Clinical workflows, diagnostic imaging, wearable vitals, and patient-care software.",
+  },
+  {
+    slug: "web-cloud",
+    name: "Web & Cloud",
+    description:
+      "Full-stack web apps, SaaS dashboards, scalable APIs, serverless backends, and cloud infra.",
+  },
+  {
+    slug: "cybersecurity",
+    name: "Cybersecurity & Privacy",
+    description:
+      "Application security, threat detection, zero-trust auth, and encrypted data pipelines.",
+  },
+  {
+    slug: "sustainability",
+    name: "Sustainability & CleanTech",
+    description:
+      "Smart energy grids, water conservation, EV systems, and environmental analytics.",
+  },
+  {
+    slug: "robotics",
+    name: "Robotics & Automation",
+    description:
+      "Autonomous rovers, drones, ROS navigation, computer-controlled actuators, and mechatronics.",
+  },
+  {
+    slug: "mobile-apps",
+    name: "Mobile Applications",
+    description:
+      "Cross-platform Flutter, React Native, Android, and iOS campus utility applications.",
+  },
+  {
+    slug: "fintech-blockchain",
+    name: "FinTech & Web3",
+    description:
+      "Payment tools, verifiable credentials, transparent ledgers, and campus commerce solutions.",
+  },
+  {
+    slug: "ar-vr",
+    name: "AR / VR & Simulation",
+    description:
+      "Interactive 3D visualization, digital twins, virtual labs, and spatial computing tools.",
+  },
+];
+
+export const DEFAULT_GUILD_INVITE_TEMPLATE = {
+  subjectTemplate:
+    "[Build-X Guild Collaboration] Interest in {{project_title}} — {{applicant_name}} ({{applicant_roll_number}})",
+  bodyTemplate: `Hello {{owner_name}},
+
+I am {{applicant_name}} (Roll Number: {{applicant_roll_number}}, Department: {{applicant_department}}) from Build-X.
+
+I reviewed your verified project "{{project_title}}" (Team: {{team_name}}) in the {{domain_name}} Guild and I am very interested in collaborating with your team to help build and integrate the required features.
+
+Applicant Details:
+- Name: {{applicant_name}}
+- Roll Number: {{applicant_roll_number}}
+- Email: {{applicant_email}}
+- Contact Number: {{applicant_phone}}
+
+Please let me know when we can connect and coordinate next steps on Build-X Teams.
+
+Regards,
+{{applicant_name}} ({{applicant_roll_number}})`,
+};
 
 export const TECH_STACKS: TechOption[] = [
   { slug: "react", name: "React" },

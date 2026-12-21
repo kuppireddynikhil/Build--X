@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import {
   DOMAIN_ERROR_MESSAGE,
   isAllowedCollegeEmail,
+  joinNameParts,
   normalizeEmail,
+  splitFullName,
   validateSignUpInput,
 } from "@/lib/auth-config";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -30,10 +32,13 @@ export async function POST(request: Request) {
   }
 
   let body: {
+    firstName?: string;
+    lastName?: string;
     fullName?: string;
     username?: string;
     rollNumber?: string;
     email?: string;
+    phone?: string;
     departmentCode?: string;
     studyYear?: number | string;
     password?: string;
@@ -44,10 +49,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ status: "error", message: "Invalid request payload." }, { status: 400 });
   }
 
-  const fullName = (body.fullName ?? "").trim();
+  const splitFallback = splitFullName(body.fullName ?? "");
+  const firstName = (body.firstName ?? splitFallback.firstName).trim();
+  const lastName = (body.lastName ?? splitFallback.lastName).trim();
+  const fullName = joinNameParts(firstName, lastName) || (body.fullName ?? "").trim();
   const username = (body.username ?? "").trim().toLowerCase();
   const rollNumber = (body.rollNumber ?? "").trim().toUpperCase();
   const email = normalizeEmail(body.email ?? "");
+  const phone = (body.phone ?? "").trim();
   const departmentCode = (body.departmentCode ?? "").trim().toUpperCase();
   const studyYear = String(body.studyYear ?? "");
   const password = body.password ?? "";
@@ -57,10 +66,13 @@ export async function POST(request: Request) {
   }
 
   const validationErrors = validateSignUpInput({
+    firstName,
+    lastName,
     fullName,
     username,
     rollNumber,
     email,
+    phone,
     departmentCode,
     studyYear,
     password,
@@ -161,9 +173,12 @@ export async function POST(request: Request) {
     options: {
       emailRedirectTo: `${origin}/api/auth/callback`,
       data: {
+        first_name: firstName,
+        last_name: lastName,
         full_name: fullName,
         username,
         roll_number: rollNumber,
+        phone,
         department_code: departmentCode,
         study_year: parsedYear,
       },
@@ -194,10 +209,13 @@ export async function POST(request: Request) {
   // Upsert student profile so it succeeds both with and without an auth.users trigger
   const profilePayload = {
     id: signUpData.user.id,
+    first_name: firstName,
+    last_name: lastName,
     full_name: fullName,
     username,
     roll_number: rollNumber,
     email,
+    phone: phone || null,
     department_code: departmentCode,
     study_year: parsedYear,
     graduation_year: graduationYear,
@@ -210,11 +228,33 @@ export async function POST(request: Request) {
     .from("profiles")
     .upsert(profilePayload, { onConflict: "id" });
 
+  // Graceful fallback if first_name/last_name columns have not been migrated on the DB yet
+  if (
+    profileError &&
+    (profileError.message.toLowerCase().includes("first_name") ||
+      profileError.message.toLowerCase().includes("last_name"))
+  ) {
+    const { first_name: _fn, last_name: _ln, ...legacyPayload } = profilePayload;
+    ({ error: profileError } = await admin
+      .from("profiles")
+      .upsert(legacyPayload, { onConflict: "id" }));
+  }
+
   // Fallback to authenticated user client if a session was created and admin failed
   if (profileError && signUpData.session) {
     ({ error: profileError } = await supabase
       .from("profiles")
       .upsert(profilePayload, { onConflict: "id" }));
+    if (
+      profileError &&
+      (profileError.message.toLowerCase().includes("first_name") ||
+        profileError.message.toLowerCase().includes("last_name"))
+    ) {
+      const { first_name: _fn, last_name: _ln, ...legacyPayload } = profilePayload;
+      ({ error: profileError } = await supabase
+        .from("profiles")
+        .upsert(legacyPayload, { onConflict: "id" }));
+    }
   }
 
   if (profileError) {

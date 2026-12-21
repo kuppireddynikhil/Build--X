@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/sonner";
 import { portalNav } from "@/lib/nav";
+import { pruneExpiredNotifications } from "@/lib/notifications";
 import { useStudentStore } from "@/lib/student-store";
 import { initials } from "@/lib/utils";
 import { ArrowRight, FilePlus2, LogOut, Search, Sparkles, UserRound } from "lucide-react";
@@ -89,7 +90,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const unreadCount = state.notifications.filter((n) => !n.readAt).length;
+  const visibleNotifications = pruneExpiredNotifications(state.notifications);
+  const unreadCount = visibleNotifications.filter((n) => !n.readAt).length;
 
   const groups = [
     {
@@ -159,7 +161,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               </Link>
             </Button>
             <NotificationBell
-              items={state.notifications}
+              items={visibleNotifications}
               unreadCount={unreadCount}
               onMarkAllRead={() => {
                 actions.markAllNotificationsRead();

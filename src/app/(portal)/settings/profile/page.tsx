@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
+import { joinNameParts, splitFullName, validatePhoneNumber } from "@/lib/auth-config";
 import {
   addSkillName,
   formatEducationBatch,
@@ -137,9 +138,16 @@ function EditProfileForm() {
   const { state, taxonomy, actions } = useStudentStore();
   const viewer = state.viewer;
 
-  const [fullName, setFullName] = useState(viewer.fullName);
+  const fallbackNameParts = splitFullName(viewer.fullName);
+  const [firstName, setFirstName] = useState(
+    viewer.firstName?.trim() || fallbackNameParts.firstName,
+  );
+  const [lastName, setLastName] = useState(
+    viewer.lastName?.trim() || fallbackNameParts.lastName,
+  );
   const [handle, setHandle] = useState(viewer.handle);
   const [rollNumber, setRollNumber] = useState(viewer.rollNumber);
+  const [phone, setPhone] = useState(viewer.phone ?? "");
   const [departmentCode, setDepartmentCode] = useState(viewer.departmentCode);
   const [bio, setBio] = useState(viewer.bio);
   const [avatarUrl, setAvatarUrl] = useState(viewer.avatarUrl ?? "");
@@ -172,6 +180,7 @@ function EditProfileForm() {
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
 
+  const computedFullName = joinNameParts(firstName, lastName);
   const currentYear = new Date().getFullYear();
   const startYearOptions = useMemo(() => {
     const years: number[] = [];
@@ -256,9 +265,16 @@ function EditProfileForm() {
         className="grid w-full gap-6"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!fullName.trim() || !handle.trim()) {
-            toast.error("Full name and username are required.");
+          if (!firstName.trim() || !lastName.trim() || !handle.trim()) {
+            toast.error("First name, last name, and username are required.");
             return;
+          }
+          if (phone.trim()) {
+            const phoneErr = validatePhoneNumber(phone);
+            if (phoneErr) {
+              toast.error(phoneErr);
+              return;
+            }
           }
 
           let finalEducations = [...educations];
@@ -295,9 +311,12 @@ function EditProfileForm() {
             setActiveDraft(null);
 
             const res = await actions.updateProfile({
-              fullName: fullName.trim(),
+              firstName: firstName.trim(),
+              lastName: lastName.trim(),
+              fullName: computedFullName,
               handle: handle.trim().toLowerCase(),
               rollNumber: rollNumber.trim(),
+              phone: phone.trim() || null,
               departmentCode,
               bio: bio.trim(),
               avatarUrl: avatarUrl || null,
@@ -330,8 +349,8 @@ function EditProfileForm() {
           <CardContent className="grid gap-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
               <Avatar className="size-20 shrink-0">
-                {avatarUrl ? <AvatarImage src={avatarUrl} alt={fullName} /> : null}
-                <AvatarFallback className="text-xl">{initials(fullName)}</AvatarFallback>
+                {avatarUrl ? <AvatarImage src={avatarUrl} alt={computedFullName} /> : null}
+                <AvatarFallback className="text-xl">{initials(computedFullName)}</AvatarFallback>
               </Avatar>
               <div className="flex flex-wrap items-center gap-3">
                 <label className="border-border hover:bg-accent inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition">
@@ -367,11 +386,33 @@ function EditProfileForm() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Full Name" htmlFor="ep-fullname" required>
+              <FormField label="First Name" htmlFor="ep-firstname" required>
                 <Input
-                  id="ep-fullname"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  id="ep-firstname"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="Enter your first name"
+                  required
+                />
+              </FormField>
+              <FormField label="Last Name" htmlFor="ep-lastname" required>
+                <Input
+                  id="ep-lastname"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="Enter your last name"
+                  required
+                />
+              </FormField>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label="Roll Number" htmlFor="ep-roll" required>
+                <Input
+                  id="ep-roll"
+                  value={rollNumber}
+                  onChange={(e) => setRollNumber(e.target.value)}
+                  placeholder="e.g. 22B81A6601"
                   required
                 />
               </FormField>
@@ -386,13 +427,14 @@ function EditProfileForm() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Roll Number" htmlFor="ep-roll" required>
+              <FormField label="Contact Number" htmlFor="ep-phone">
                 <Input
-                  id="ep-roll"
-                  value={rollNumber}
-                  onChange={(e) => setRollNumber(e.target.value)}
-                  placeholder="e.g. 22B81A6601"
-                  required
+                  id="ep-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="e.g. +91 9876543210"
                 />
               </FormField>
               <FormField label="Department" htmlFor="ep-dept">

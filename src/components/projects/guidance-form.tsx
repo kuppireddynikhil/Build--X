@@ -34,8 +34,10 @@ export function GuidanceForm({
   const [departmentCode, setDepartmentCode] = useState(state.viewer.departmentCode || "CSE");
   const [projectId, setProjectId] = useState("");
   const [abstractText, setAbstractText] = useState("");
-  const [contactPhone, setContactPhone] = useState("");
+  const [contactPhoneOverride, setContactPhoneOverride] = useState<string | null>(null);
   const [repoUrl, setRepoUrl] = useState("");
+
+  const contactPhone = contactPhoneOverride ?? (state.viewer.phone ?? "");
 
   const myProjects = state.projects.filter(
     (p) => p.ownerId === state.viewer.id || p.members.some((m) => m.id === state.viewer.id),
@@ -67,7 +69,7 @@ export function GuidanceForm({
     toast.success(`Guidance request #${created.number} created.`);
     setSubject("");
     setAbstractText("");
-    setContactPhone("");
+    setContactPhoneOverride(null);
     setRepoUrl("");
     if (redirectOnSuccess) router.push(redirectOnSuccess);
   };
@@ -165,8 +167,9 @@ export function GuidanceForm({
           <FormField label="Contact Phone (optional)" htmlFor="g-phone">
             <Input
               id="g-phone"
+              type="tel"
               value={contactPhone}
-              onChange={(e) => setContactPhone(e.target.value)}
+              onChange={(e) => setContactPhoneOverride(e.target.value)}
               placeholder="+91 98..."
             />
           </FormField>

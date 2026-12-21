@@ -12,12 +12,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { FormField } from "@/components/ui/form-field";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { useStudentStore } from "@/lib/student-store";
-import { formatDate, formatStudentTag, isValidEmailLookupPrefix } from "@/lib/utils";
-import { Check, Loader2, Lock, Mail, Plus, Search, Users, X } from "lucide-react";
+import { formatDate, isValidEmailLookupPrefix } from "@/lib/utils";
+import { Check, ChevronDown, Loader2, Lock, Mail, Pencil, Phone, Search, Trash2, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -35,17 +43,32 @@ const selectClass =
   "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
 
 export default function TeamsPage() {
-  const { state, taxonomy, actions } = useStudentStore();
+  const { state, actions } = useStudentStore();
 
-  const [teamName, setTeamName] = useState("");
-  const [teamDept, setTeamDept] = useState(state.viewer.departmentCode || "CSE");
-  const [teamDesc, setTeamDesc] = useState("");
+  const [expandedTeamIds, setExpandedTeamIds] = useState<Record<string, boolean>>({});
+  const [removeTarget, setRemoveTarget] = useState<{
+    teamId: string;
+    teamName: string;
+    memberId: string;
+    memberName: string;
+  } | null>(null);
+  const [removingMember, setRemovingMember] = useState(false);
+
+  const [editRoleTarget, setEditRoleTarget] = useState<{
+    teamId: string;
+    teamName: string;
+    memberId: string;
+    memberName: string;
+    roleLabel: string;
+  } | null>(null);
+  const [savingRole, setSavingRole] = useState(false);
 
   const [invTeamId, setInvTeamId] = useState(state.teams[0]?.id ?? "");
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
   const [invRole, setInvRole] = useState("Collaborator");
   const [selectedInvitee, setSelectedInvitee] = useState<ProfileLookupMatch | null>(null);
+  const [sendingInvite, setSendingInvite] = useState(false);
   const [lookupResults, setLookupResults] = useState<ProfileLookupMatch[]>([]);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupAttempted, setLookupAttempted] = useState(false);
@@ -129,11 +152,15 @@ export default function TeamsPage() {
 
   const incomingInvites = state.invites.filter(
     (i) =>
-      i.email.toLowerCase() === state.viewer.email.toLowerCase() &&
-      i.status === "pending",
+      i.status === "pending" &&
+      (i.direction === "received" ||
+        (i.direction !== "sent" && i.email.toLowerCase() === state.viewer.email.toLowerCase())),
   );
-  const outgoingInvites = state.invites.filter(
-    (i) => i.email.toLowerCase() !== state.viewer.email.toLowerCase(),
+  const sentOrReceivedInvites = state.invites.filter(
+    (i) =>
+      i.direction === "sent" ||
+      i.direction === "received" ||
+      i.email.toLowerCase() !== state.viewer.email.toLowerCase(),
   );
 
   return (
@@ -157,9 +184,37 @@ export default function TeamsPage() {
                 className="bg-card flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center"
               >
                 <div>
-                  <p className="font-semibold">{inv.teamName}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold">{inv.teamName}</p>
+                    {inv.source === "guild_collab" ? (
+                      <Badge variant="outline">Guild Collaboration</Badge>
+                    ) : null}
+                  </div>
                   <p className="text-muted-foreground text-xs">
-                    Invited by {inv.invitedByName} · Role: {inv.roleLabel || "Collaborator"}
+                    {inv.source === "guild_collab" ? "Request from " : "Invited by "}
+                    {inv.senderUserId ? (
+                      <Link
+                        href={
+                          inv.senderUserId === state.viewer.id
+                            ? "/profile"
+                            : `/profile/${inv.senderUserId}`
+                        }
+                        className="text-foreground hover:text-accent-brand font-medium hover:underline"
+                      >
+                        {inv.invitedByName}
+                        {inv.source === "guild_collab" && inv.applicantRollNumber
+                          ? ` (${inv.applicantRollNumber})`
+                          : ""}
+                      </Link>
+                    ) : (
+                      <span>
+                        {inv.invitedByName}
+                        {inv.source === "guild_collab" && inv.applicantRollNumber
+                          ? ` (${inv.applicantRollNumber})`
+                          : ""}
+                      </span>
+                    )}{" "}
+                    · Role: {inv.roleLabel || "Collaborator"}
                     {inv.projectTitle ? ` · Project: ${inv.projectTitle}` : ""}
                   </p>
                 </div>
@@ -167,7 +222,16 @@ export default function TeamsPage() {
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (inv.source === "guild_collab") {
+                        const res = await actions.respondGuildInvite(inv.id, "accept");
+                        if (!res.ok) {
+                          toast.error(res.error ?? "Unable to accept request.");
+                          return;
+                        }
+                        toast.success(`Added ${inv.invitedByName} to ${inv.teamName}!`);
+                        return;
+                      }
                       actions.respondInvite(inv.id, "accept");
                       toast.success(`Joined ${inv.teamName}!`);
                     }}
@@ -178,7 +242,16 @@ export default function TeamsPage() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (inv.source === "guild_collab") {
+                        const res = await actions.respondGuildInvite(inv.id, "decline");
+                        if (!res.ok) {
+                          toast.error(res.error ?? "Unable to decline request.");
+                          return;
+                        }
+                        toast.success("Guild collaboration request declined.");
+                        return;
+                      }
                       actions.respondInvite(inv.id, "decline");
                       toast.success("Invitation declined.");
                     }}
@@ -197,49 +270,165 @@ export default function TeamsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Your Active Teams ({state.teams.length})</CardTitle>
-              <CardDescription>Squads you lead or contribute to on Build-X.</CardDescription>
+              <CardDescription>
+                Teams from your Guild project submissions and accepted team invitations.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {state.teams.length === 0 ? (
                 <EmptyState
                   icon={Users}
                   title="No teams yet"
-                  description="Create your first team on the right to start collaborating."
+                  description="Upload a project in Guilds with your team name, or accept a team invitation to get started."
                 />
               ) : (
                 <div className="grid gap-4">
-                  {state.teams.map((team) => (
-                    <div key={team.id} className="rounded-xl border p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-semibold">{team.name}</h3>
-                            {team.departmentCode ? (
-                              <Badge variant="secondary">{team.departmentCode}</Badge>
+                  {state.teams.map((team) => {
+                    const sortedMembers = [...team.members].sort((a, b) =>
+                      a.role === "lead" && b.role !== "lead"
+                        ? -1
+                        : a.role !== "lead" && b.role === "lead"
+                          ? 1
+                          : 0,
+                    );
+                    const leadMember = sortedMembers.find((m) => m.role === "lead");
+                    const teamContact = team.contactNumber ?? leadMember?.phone ?? null;
+                    const isDropdownOpen = Boolean(expandedTeamIds[team.id]);
+
+                    return (
+                      <div key={team.id} className="rounded-xl border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-semibold">{team.name}</h3>
+                              <Badge variant="secondary">
+                                {team.members.length}{" "}
+                                {team.members.length === 1 ? "member" : "members"}
+                              </Badge>
+                              {teamContact ? (
+                                <span className="text-muted-foreground inline-flex items-center gap-1 text-xs font-medium">
+                                  <Phone className="size-3" />
+                                  {teamContact}
+                                </span>
+                              ) : null}
+                              {team.departmentCode ? (
+                                <Badge variant="secondary">{team.departmentCode}</Badge>
+                              ) : null}
+                              <Badge variant="outline" className="capitalize">
+                                {team.myRole}
+                              </Badge>
+                            </div>
+                            {team.description ? (
+                              <p className="text-muted-foreground mt-1 text-xs">
+                                {team.description}
+                              </p>
                             ) : null}
-                            <Badge variant="outline" className="capitalize">
-                              {team.myRole}
-                            </Badge>
                           </div>
-                          {team.description ? (
-                            <p className="text-muted-foreground mt-1 text-xs">{team.description}</p>
+                        </div>
+
+                        <div className="mt-3 border-t pt-3">
+                          <button
+                            type="button"
+                            aria-expanded={isDropdownOpen}
+                            onClick={() =>
+                              setExpandedTeamIds((prev) => ({
+                                ...prev,
+                                [team.id]: !prev[team.id],
+                              }))
+                            }
+                            className="bg-muted/50 hover:bg-muted text-foreground flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Users className="size-3.5" aria-hidden />
+                              Team Members &amp; Contact Numbers ({sortedMembers.length})
+                            </span>
+                            <ChevronDown
+                              className={`size-4 transition-transform ${
+                                isDropdownOpen ? "rotate-180" : ""
+                              }`}
+                              aria-hidden
+                            />
+                          </button>
+
+                          {isDropdownOpen ? (
+                            <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                              {sortedMembers.map((m) => (
+                                <div
+                                  key={m.id}
+                                  className="bg-muted/60 flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <Link
+                                      href={
+                                        m.id === state.viewer.id ? "/profile" : `/profile/${m.id}`
+                                      }
+                                      className="text-foreground hover:text-accent-brand block truncate font-medium hover:underline"
+                                    >
+                                      {m.name}
+                                      {m.email ? ` (${m.email})` : ""}
+                                    </Link>
+                                    <p className="text-muted-foreground mt-0.5">
+                                      {m.role === "lead"
+                                        ? `Team Lead (${m.roleLabel})`
+                                        : m.roleLabel}
+                                    </p>
+                                    <p className="text-muted-foreground mt-0.5 inline-flex items-center gap-1 font-medium">
+                                      <Phone className="size-3" aria-hidden />
+                                      {m.phone || "No contact number"}
+                                    </p>
+                                  </div>
+
+                                  {team.myRole === "lead" ? (
+                                    <div className="flex shrink-0 items-center gap-1">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-7"
+                                        aria-label={`Edit role for ${m.name}`}
+                                        title="Edit role"
+                                        onClick={() =>
+                                          setEditRoleTarget({
+                                            teamId: team.id,
+                                            teamName: team.name,
+                                            memberId: m.id,
+                                            memberName: m.name,
+                                            roleLabel: m.roleLabel,
+                                          })
+                                        }
+                                      >
+                                        <Pencil className="size-3.5" aria-hidden />
+                                      </Button>
+                                      {m.role !== "lead" && m.id !== state.viewer.id ? (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          className="text-destructive hover:text-destructive size-7"
+                                          aria-label={`Remove ${m.name} from ${team.name}`}
+                                          title="Remove member"
+                                          onClick={() =>
+                                            setRemoveTarget({
+                                              teamId: team.id,
+                                              teamName: team.name,
+                                              memberId: m.id,
+                                              memberName: m.name,
+                                            })
+                                          }
+                                        >
+                                          <Trash2 className="size-3.5" aria-hidden />
+                                        </Button>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              ))}
+                            </div>
                           ) : null}
                         </div>
                       </div>
-
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {team.members.map((m) => (
-                          <Link
-                            key={m.id}
-                            href={m.id === state.viewer.id ? "/profile" : `/profile/${m.id}`}
-                            className="bg-muted text-foreground hover:text-accent-brand rounded-lg px-2.5 py-1 text-xs font-medium hover:underline"
-                          >
-                            {formatStudentTag(m.name, m.rollNumber)} · {m.roleLabel}
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>
@@ -247,49 +436,145 @@ export default function TeamsPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Sent Team Invitations ({outgoingInvites.length})</CardTitle>
-              <CardDescription>Track pending or accepted collaborator invites.</CardDescription>
+              <CardTitle>
+                Sent or Received Team Invitations ({sentOrReceivedInvites.length})
+              </CardTitle>
+              <CardDescription>
+                Track outgoing team &amp; Guild collaboration invites and incoming requests.
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              {outgoingInvites.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No outgoing invites right now.</p>
+              {sentOrReceivedInvites.length === 0 ? (
+                <p className="text-muted-foreground text-sm">No sent or received invitations right now.</p>
               ) : (
                 <ul className="grid gap-2.5">
-                  {outgoingInvites.map((inv) => (
-                    <li
-                      key={inv.id}
-                      className="flex flex-col justify-between gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {inv.inviteeName || inv.email}{" "}
-                          <span className="text-muted-foreground text-xs font-normal">
-                            ({inv.email})
-                          </span>
-                        </p>
-                        <p className="text-muted-foreground text-xs">
-                          Team: {inv.teamName} · Role: {inv.roleLabel} · Expires{" "}
-                          {formatDate(inv.expiresAt)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <StatusBadge status={inv.status} />
-                        {inv.status === "pending" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              actions.revokeInvite(inv.id);
-                              toast.success("Invite revoked.");
-                            }}
-                          >
-                            Revoke
-                          </Button>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
+                  {sentOrReceivedInvites.map((inv) => {
+                    const isReceived =
+                      inv.direction === "received" ||
+                      (inv.direction !== "sent" &&
+                        inv.email.toLowerCase() === state.viewer.email.toLowerCase());
+                    const peerProfileId = isReceived ? inv.senderUserId : inv.recipientUserId;
+                    const displayUserName = isReceived
+                      ? inv.source === "guild_collab"
+                        ? `${inv.invitedByName}${inv.applicantRollNumber ? ` (${inv.applicantRollNumber})` : ""}`
+                        : `From ${inv.invitedByName}`
+                      : inv.inviteeName || inv.email;
+                    const peerProfileHref = peerProfileId
+                      ? peerProfileId === state.viewer.id
+                        ? "/profile"
+                        : `/profile/${peerProfileId}`
+                      : null;
+
+                    return (
+                      <li
+                        key={inv.id}
+                        className="flex flex-col justify-between gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={isReceived ? "secondary" : "outline"}>
+                              {isReceived ? "Received" : "Sent"}
+                            </Badge>
+                            {inv.source === "guild_collab" ? (
+                              <Badge variant="outline">Guild Request</Badge>
+                            ) : null}
+                            <p className="truncate text-sm font-medium">
+                              {peerProfileHref ? (
+                                <Link
+                                  href={peerProfileHref}
+                                  className="hover:text-accent-brand hover:underline"
+                                >
+                                  {displayUserName}
+                                </Link>
+                              ) : (
+                                displayUserName
+                              )}{" "}
+                              {inv.email ? (
+                                <span className="text-muted-foreground text-xs font-normal">
+                                  ({inv.email})
+                                </span>
+                              ) : null}
+                            </p>
+                          </div>
+                          <p className="text-muted-foreground mt-0.5 text-xs">
+                            Team: {inv.teamName} · Role: {inv.roleLabel}
+                            {inv.projectTitle ? ` · Project: ${inv.projectTitle}` : ""} ·{" "}
+                            {inv.source === "guild_collab"
+                              ? `Sent ${formatDate(inv.createdAt ?? inv.expiresAt)}`
+                              : `Expires ${formatDate(inv.expiresAt)}`}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <StatusBadge status={inv.status} />
+                          {inv.status === "pending" && !isReceived ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={async () => {
+                                if (inv.source === "guild_collab") {
+                                  const res = await actions.revokeGuildInvite(inv.id);
+                                  if (!res.ok) {
+                                    toast.error(res.error ?? "Unable to withdraw invitation.");
+                                    return;
+                                  }
+                                  toast.success("Guild collaboration invite withdrawn.");
+                                  return;
+                                }
+                                actions.revokeInvite(inv.id);
+                                toast.success("Invite revoked.");
+                              }}
+                            >
+                              Revoke
+                            </Button>
+                          ) : null}
+                          {inv.status === "pending" && isReceived ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={async () => {
+                                  if (inv.source === "guild_collab") {
+                                    const res = await actions.respondGuildInvite(inv.id, "accept");
+                                    if (!res.ok) {
+                                      toast.error(res.error ?? "Unable to accept request.");
+                                      return;
+                                    }
+                                    toast.success(`Added ${inv.invitedByName} to ${inv.teamName}!`);
+                                    return;
+                                  }
+                                  actions.respondInvite(inv.id, "accept");
+                                  toast.success(`Joined ${inv.teamName}!`);
+                                }}
+                              >
+                                Accept
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  if (inv.source === "guild_collab") {
+                                    const res = await actions.respondGuildInvite(inv.id, "decline");
+                                    if (!res.ok) {
+                                      toast.error(res.error ?? "Unable to decline request.");
+                                      return;
+                                    }
+                                    toast.success("Guild request declined.");
+                                    return;
+                                  }
+                                  actions.respondInvite(inv.id, "decline");
+                                  toast.success("Invitation declined.");
+                                }}
+                              >
+                                Decline
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </CardContent>
@@ -299,102 +584,74 @@ export default function TeamsPage() {
         <aside className="grid content-start gap-6">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Create a New Team</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form
-                className="grid gap-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (teamName.trim().length < 2) {
-                    toast.error("Enter a team name.");
-                    return;
-                  }
-                  actions.createTeam({
-                    name: teamName,
-                    departmentCode: teamDept,
-                    description: teamDesc,
-                  });
-                  toast.success(`Team "${teamName.trim()}" created.`);
-                  setTeamName("");
-                  setTeamDesc("");
-                }}
-              >
-                <FormField label="Team Name" htmlFor="t-name" required>
-                  <Input
-                    id="t-name"
-                    value={teamName}
-                    onChange={(e) => setTeamName(e.target.value)}
-                    placeholder="e.g. Neural Campus Squad"
-                    required
-                  />
-                </FormField>
-                <FormField label="Department" htmlFor="t-dept">
-                  <select
-                    id="t-dept"
-                    className={selectClass}
-                    value={teamDept}
-                    onChange={(e) => setTeamDept(e.target.value)}
-                  >
-                    {taxonomy.departments.map((d) => (
-                      <option key={d.code} value={d.code}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Description" htmlFor="t-desc">
-                  <Textarea
-                    id="t-desc"
-                    rows={2}
-                    value={teamDesc}
-                    onChange={(e) => setTeamDesc(e.target.value)}
-                    placeholder="What is this team building?"
-                  />
-                </FormField>
-                <Button type="submit" size="sm">
-                  <Plus className="size-4" aria-hidden /> Create Team
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
               <CardTitle className="text-base">Invite a Teammate</CardTitle>
+              <CardDescription>
+                Invite registered students to your teams. A teammate can be invited across multiple teams.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <form
                 className="grid gap-3"
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   if (!effectiveTeamId) {
-                    toast.error("Create or select a team first.");
+                    toast.error("Upload a project in Guilds first to create a team.");
                     return;
                   }
                   if (!selectedInvitee) {
                     toast.error("Search by email and select a registered student.");
                     return;
                   }
-                  if (activeTeam?.members.some((m) => m.id === selectedInvitee.id)) {
-                    toast.info(`${selectedInvitee.fullName} is already a member of ${activeTeam.name}.`);
+                  const targetEmailLower = selectedInvitee.email.toLowerCase();
+                  if (
+                    activeTeam?.members.some(
+                      (m) =>
+                        m.id === selectedInvitee.id ||
+                        (m.email ?? "").toLowerCase() === targetEmailLower,
+                    )
+                  ) {
+                    toast.error(
+                      `Cannot send invitation — ${selectedInvitee.fullName} is already a member of ${activeTeam.name}.`,
+                    );
                     return;
                   }
-                  actions.sendTeamInvite({
-                    teamId: effectiveTeamId,
-                    email: selectedInvitee.email,
-                    inviteeName: selectedInvitee.fullName,
-                    roleLabel: invRole.trim() || "Collaborator",
-                  });
-                  toast.success(
-                    `Invitation sent to ${selectedInvitee.fullName} (${selectedInvitee.email}).`,
+                  const alreadyPendingForTeam = state.invites.some(
+                    (inv) =>
+                      inv.teamId === effectiveTeamId &&
+                      inv.status === "pending" &&
+                      inv.email.toLowerCase() === targetEmailLower,
                   );
-                  setSelectedInvitee(null);
-                  setInvName("");
-                  setInvEmail("");
-                  setLookupResults([]);
-                  setLookupAttempted(false);
-                  setLookupError(null);
+                  if (alreadyPendingForTeam) {
+                    toast.error(
+                      `Cannot send invitation — an invitation has already been sent to ${selectedInvitee.fullName} for ${activeTeam?.name ?? "this team"}.`,
+                    );
+                    return;
+                  }
+
+                  setSendingInvite(true);
+                  try {
+                    const result = await actions.sendTeamInvite({
+                      teamId: effectiveTeamId,
+                      email: selectedInvitee.email,
+                      inviteeName: selectedInvitee.fullName,
+                      roleLabel: invRole.trim() || "Collaborator",
+                    });
+                    if (!result.ok) {
+                      toast.error(result.error ?? "Unable to send team invitation.");
+                      return;
+                    }
+                    toast.success(
+                      `Invitation sent to ${selectedInvitee.fullName} (${selectedInvitee.email}).`,
+                    );
+                    setSelectedInvitee(null);
+                    setInvName("");
+                    setInvEmail("");
+                    setLookupResults([]);
+                    setLookupAttempted(false);
+                    setLookupError(null);
+                  } finally {
+                    setSendingInvite(false);
+                  }
                 }}
               >
                 <FormField label="Team Name" htmlFor="inv-team" required>
@@ -479,8 +736,21 @@ export default function TeamsPage() {
                               {lookupResults.length === 1 ? "" : "s"} — select to fill name
                             </div>
                             {lookupResults.map((match) => {
+                              const matchEmailLower = match.email.toLowerCase();
                               const inTeam = Boolean(
-                                activeTeam?.members.some((m) => m.id === match.id),
+                                activeTeam?.members.some(
+                                  (m) =>
+                                    m.id === match.id ||
+                                    (m.email ?? "").toLowerCase() === matchEmailLower,
+                                ),
+                              );
+                              const alreadyPending = Boolean(
+                                state.invites.some(
+                                  (inv) =>
+                                    inv.teamId === effectiveTeamId &&
+                                    inv.status === "pending" &&
+                                    inv.email.toLowerCase() === matchEmailLower,
+                                ),
                               );
                               return (
                                 <button
@@ -488,9 +758,8 @@ export default function TeamsPage() {
                                   type="button"
                                   role="option"
                                   aria-selected={false}
-                                  disabled={inTeam}
                                   onClick={() => handleSelectInvitee(match)}
-                                  className="hover:bg-accent disabled:bg-muted/40 flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
+                                  className="hover:bg-accent flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0"
                                 >
                                   <div className="min-w-0">
                                     <p className="truncate text-sm font-semibold">{match.fullName}</p>
@@ -499,8 +768,18 @@ export default function TeamsPage() {
                                       {match.rollNumber ? ` · ${match.rollNumber}` : ""}
                                     </p>
                                   </div>
-                                  <span className="text-accent-brand shrink-0 text-xs font-semibold">
-                                    {inTeam ? "In team" : "Select"}
+                                  <span
+                                    className={`shrink-0 text-xs font-semibold ${
+                                      inTeam || alreadyPending
+                                        ? "text-amber-600 dark:text-amber-400"
+                                        : "text-accent-brand"
+                                    }`}
+                                  >
+                                    {inTeam
+                                      ? "In this team"
+                                      : alreadyPending
+                                        ? "Already invited"
+                                        : "Select"}
                                   </span>
                                 </button>
                               );
@@ -540,19 +819,172 @@ export default function TeamsPage() {
                     placeholder="Frontend / ML / Hardware"
                   />
                 </FormField>
+                {selectedInvitee &&
+                state.invites.some(
+                  (inv) =>
+                    inv.teamId === effectiveTeamId &&
+                    inv.status === "pending" &&
+                    inv.email.toLowerCase() === selectedInvitee.email.toLowerCase(),
+                ) ? (
+                  <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                    An invitation has already been sent to {selectedInvitee.fullName} for{" "}
+                    {activeTeam?.name ?? "this team"}. You can still invite them to your other teams.
+                  </p>
+                ) : null}
                 <Button
                   type="submit"
                   variant="outline"
                   size="sm"
-                  disabled={!effectiveTeamId || !selectedInvitee}
+                  disabled={!effectiveTeamId || !selectedInvitee || sendingInvite}
                 >
-                  <Mail className="size-4" aria-hidden /> Send Invite
+                  {sendingInvite ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Mail className="size-4" aria-hidden />
+                  )}
+                  {sendingInvite ? "Sending..." : "Send Invite"}
                 </Button>
               </form>
             </CardContent>
           </Card>
         </aside>
       </div>
+
+      {/* Confirmation dialog to remove a member from a specific team */}
+      <Dialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && setRemoveTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove Team Member</DialogTitle>
+            <DialogDescription>
+              Do you want to remove{" "}
+              <span className="text-foreground font-semibold">{removeTarget?.memberName}</span> from{" "}
+              <span className="text-foreground font-semibold">{removeTarget?.teamName}</span>?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={removingMember}
+              onClick={() => setRemoveTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={removingMember}
+              onClick={async () => {
+                if (!removeTarget) return;
+                setRemovingMember(true);
+                try {
+                  const res = await actions.removeTeamMember({
+                    teamId: removeTarget.teamId,
+                    memberId: removeTarget.memberId,
+                  });
+                  if (!res.ok) {
+                    toast.error(res.error ?? "Unable to remove team member.");
+                    return;
+                  }
+                  toast.success(
+                    `${removeTarget.memberName} was removed from ${removeTarget.teamName}.`,
+                  );
+                  setRemoveTarget(null);
+                } finally {
+                  setRemovingMember(false);
+                }
+              }}
+            >
+              {removingMember ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden /> Removing...
+                </>
+              ) : (
+                "Remove Member"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog to modify a team member's role */}
+      <Dialog
+        open={Boolean(editRoleTarget)}
+        onOpenChange={(open) => !open && setEditRoleTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Member Role</DialogTitle>
+            <DialogDescription>
+              Update{" "}
+              <span className="text-foreground font-semibold">{editRoleTarget?.memberName}</span>
+              &apos;s role in{" "}
+              <span className="text-foreground font-semibold">{editRoleTarget?.teamName}</span>.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!editRoleTarget) return;
+              const trimmedRole = editRoleTarget.roleLabel.trim();
+              if (trimmedRole.length < 2) {
+                toast.error("Role title must be at least 2 characters.");
+                return;
+              }
+              setSavingRole(true);
+              try {
+                const res = await actions.updateTeamMemberRole({
+                  teamId: editRoleTarget.teamId,
+                  memberId: editRoleTarget.memberId,
+                  roleLabel: trimmedRole,
+                });
+                if (!res.ok) {
+                  toast.error(res.error ?? "Unable to update member role.");
+                  return;
+                }
+                toast.success(`Updated role for ${editRoleTarget.memberName}.`);
+                setEditRoleTarget(null);
+              } finally {
+                setSavingRole(false);
+              }
+            }}
+          >
+            <FormField label="Member Role Title" htmlFor="edit-member-role" required>
+              <Input
+                id="edit-member-role"
+                value={editRoleTarget?.roleLabel ?? ""}
+                onChange={(e) =>
+                  setEditRoleTarget((prev) =>
+                    prev ? { ...prev, roleLabel: e.target.value } : prev,
+                  )
+                }
+                placeholder="e.g. AI Lead, Backend Developer, Hardware Engineer"
+                required
+              />
+            </FormField>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savingRole}
+                onClick={() => setEditRoleTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingRole}>
+                {savingRole ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" aria-hidden /> Saving...
+                  </>
+                ) : (
+                  "Save Role"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

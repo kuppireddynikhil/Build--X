@@ -1,4 +1,4 @@
-﻿import * as React from "react";
+import * as React from "react";
 import { cn } from "@/lib/utils";
 
 export function Card({ className, ...props }: React.ComponentProps<"div">) {
@@ -6,7 +6,7 @@ export function Card({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card"
       className={cn(
-        "bg-card text-card-foreground shadow-card flex flex-col gap-4 rounded-xl border py-5",
+        "bg-card text-card-foreground shadow-card flex min-w-0 flex-col gap-4 rounded-xl border py-5",
         className,
       )}
       {...props}
@@ -45,7 +45,7 @@ export function CardDescription({ className, ...props }: React.ComponentProps<"d
 }
 
 export function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card-content" className={cn("px-5", className)} {...props} />;
+  return <div data-slot="card-content" className={cn("min-w-0 px-5", className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
