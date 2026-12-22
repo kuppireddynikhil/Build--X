@@ -2,6 +2,7 @@
 
 import { PageHeader } from "@/components/blocks/page-header";
 import { EmptyState } from "@/components/blocks/states";
+import { GuildsDirectory } from "@/components/guilds/guilds-directory";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,10 +14,24 @@ import { useStudentStore } from "@/lib/student-store";
 import { formatStudentTag, initials } from "@/lib/utils";
 import { Search, UserCheck, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 
-export default function NetworkPage() {
+type NetworkTabValue = "guilds" | "discover" | "following" | "followers";
+
+function resolveInitialTab(rawTab: string | null): NetworkTabValue {
+  if (rawTab === "discover" || rawTab === "following" || rawTab === "followers") {
+    return rawTab;
+  }
+  return "guilds";
+}
+
+function NetworkPageContent() {
   const { state, actions } = useStudentStore();
+  const searchParams = useSearchParams();
+  const initialTab = resolveInitialTab(searchParams.get("tab"));
+
+  const [activeTab, setActiveTab] = useState<NetworkTabValue>(initialTab);
   const [query, setQuery] = useState("");
 
   const qLower = query.trim().toLowerCase();
@@ -115,30 +130,43 @@ export default function NetworkPage() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Campus Networking"
-        description="Connect with SVCE student builders across AI, IoT, hardware, and full-stack squads."
+        title="Campus Networking & Guilds"
+        description="Explore domain guilds, view Admin-verified builds by category, and connect with SVCE student builders."
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Networking" }]}
       />
 
-      <div className="relative max-w-md">
-        <Search
-          className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-          aria-hidden
-        />
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by name, roll number, department, or skill…"
-          className="pl-9"
-        />
-      </div>
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as NetworkTabValue)}
+        className="grid gap-5"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <TabsList className="w-fit flex-wrap">
+            <TabsTrigger value="guilds">Guilds</TabsTrigger>
+            <TabsTrigger value="discover">Discover ({discover.length})</TabsTrigger>
+            <TabsTrigger value="following">Following ({following.length})</TabsTrigger>
+            <TabsTrigger value="followers">Followers ({followers.length})</TabsTrigger>
+          </TabsList>
 
-      <Tabs defaultValue="discover" className="grid gap-4">
-        <TabsList className="w-fit flex-wrap">
-          <TabsTrigger value="discover">Discover ({discover.length})</TabsTrigger>
-          <TabsTrigger value="following">Following ({following.length})</TabsTrigger>
-          <TabsTrigger value="followers">Followers ({followers.length})</TabsTrigger>
-        </TabsList>
+          {activeTab !== "guilds" ? (
+            <div className="relative w-full sm:max-w-sm">
+              <Search
+                className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                aria-hidden
+              />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by name, roll number, department, or skill…"
+                className="pl-9"
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <TabsContent value="guilds">
+          <GuildsDirectory />
+        </TabsContent>
         <TabsContent value="discover">{renderGrid(discover, "No new peers match")}</TabsContent>
         <TabsContent value="following">
           {renderGrid(following, "You are not following anyone matching this search")}
@@ -148,5 +176,13 @@ export default function NetworkPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+export default function NetworkPage() {
+  return (
+    <Suspense fallback={<div className="grid gap-6" />}>
+      <NetworkPageContent />
+    </Suspense>
   );
 }

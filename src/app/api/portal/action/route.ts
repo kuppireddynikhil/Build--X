@@ -343,8 +343,9 @@ type ActionBody =
     teamName: string;
     contactPhone: string;
     problemStatement: string;
-    subject: string;
+    subject?: string;
     abstract: string;
+    invitedMembers?: { id: string; name: string; email: string; rollNumber?: string }[];
     repoUrl?: string;
   }
   | { action: "sendGuildCollabInvite"; guildPostId: string }
@@ -1413,13 +1414,25 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      const subject = payload.subject.trim();
-      if (subject.length < 5) {
-        return NextResponse.json(
-          { ok: false, error: "Please enter the guidance / help needed (min 5 chars)." },
-          { status: 400 },
-        );
-      }
+      const subject = payload.subject?.trim() || `${domain.name} Collaboration — ${projectTitle}`;
+
+      const invitedMembers = Array.isArray(payload.invitedMembers)
+        ? payload.invitedMembers
+            .filter(
+              (m) =>
+                m &&
+                typeof m.email === "string" &&
+                m.email.trim().length > 0 &&
+                m.id !== user.id,
+            )
+            .slice(0, 4)
+            .map((m) => ({
+              id: m.id,
+              name: m.name?.trim() || m.email,
+              email: m.email.trim().toLowerCase(),
+              rollNumber: m.rollNumber?.trim() || "",
+            }))
+        : [];
 
       // Team is NOT created yet on upload; it is created & shown on Teams only when Admin verifies this project.
       const insertPayload: Record<string, unknown> = {
@@ -1435,6 +1448,7 @@ export async function POST(request: Request) {
         problem_statement: problemStatement,
         subject,
         abstract: abstractText,
+        invited_members: invitedMembers,
         repo_url: payload.repoUrl?.trim() || null,
         status: "pending_verification",
       };
@@ -1445,9 +1459,18 @@ export async function POST(request: Request) {
         .select("id")
         .single();
 
-      if (guildErr && guildErr.message.toLowerCase().includes("problem_statement")) {
+      if (
+        guildErr &&
+        (guildErr.message.toLowerCase().includes("problem_statement") ||
+          guildErr.message.toLowerCase().includes("invited_members"))
+      ) {
         const fallbackPayload = { ...insertPayload };
-        delete fallbackPayload.problem_statement;
+        if (guildErr.message.toLowerCase().includes("problem_statement")) {
+          delete fallbackPayload.problem_statement;
+        }
+        if (guildErr.message.toLowerCase().includes("invited_members")) {
+          delete fallbackPayload.invited_members;
+        }
         ({ data: guildPost, error: guildErr } = await supabase
           .from("guild_posts")
           .insert(fallbackPayload)

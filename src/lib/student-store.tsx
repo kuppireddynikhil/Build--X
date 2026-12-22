@@ -21,6 +21,8 @@ import type {
   GuidanceRequest,
   GuildDomainOption,
   GuildEmailTemplate,
+  GuildInvitedMemberInput,
+  GuildMemberItem,
   GuildPostItem,
   NetworkPeer,
   NotificationPreferenceItem,
@@ -78,6 +80,7 @@ export type StudentStoreState = {
   guildInviteTemplate: GuildEmailTemplate;
   joinedGuildSlugs: string[];
   guildMemberCounts: Record<string, number>;
+  guildMembersByDomain: Record<string, GuildMemberItem[]>;
   events: CampusEvent[];
   certificates: StudentCertificate[];
   notifications: PortalNotification[];
@@ -105,6 +108,7 @@ function createInitialState(): StudentStoreState {
     guildInviteTemplate: DEFAULT_GUILD_INVITE_TEMPLATE,
     joinedGuildSlugs: [],
     guildMemberCounts: {},
+    guildMembersByDomain: {},
     events: [],
     certificates: [],
     notifications: [],
@@ -200,13 +204,12 @@ type StudentStoreActions = {
   createGuildPost: (input: {
     domainSlug: string;
     departmentCode: string;
-    projectId?: string | null;
     projectTitle: string;
     teamName: string;
     contactPhone: string;
     problemStatement: string;
-    subject: string;
     abstract: string;
+    invitedMembers?: GuildInvitedMemberInput[];
     repoUrl?: string;
   }) => Promise<{ ok: boolean; id?: string; error?: string }>;
   sendGuildCollabInvite: (guildPostId: string) => Promise<{
@@ -308,6 +311,7 @@ async function fetchPortalMeAndCommit() {
       guildInviteTemplate?: GuildEmailTemplate;
       joinedGuildSlugs?: string[];
       guildMemberCounts?: Record<string, number>;
+      guildMembersByDomain?: Record<string, GuildMemberItem[]>;
       events?: CampusEvent[];
       certificates?: StudentCertificate[];
       notifications?: PortalNotification[];
@@ -367,6 +371,7 @@ async function fetchPortalMeAndCommit() {
       guildInviteTemplate: data.guildInviteTemplate ?? DEFAULT_GUILD_INVITE_TEMPLATE,
       joinedGuildSlugs: data.joinedGuildSlugs ?? [],
       guildMemberCounts: data.guildMemberCounts ?? {},
+      guildMembersByDomain: data.guildMembersByDomain ?? {},
       events: data.events ?? [],
       certificates: data.certificates ?? [],
       notifications: pruneExpiredNotifications(data.notifications ?? []),
@@ -654,14 +659,35 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
 
       toggleFollowPeer(targetUserId) {
         let nowFollowing = false;
-        commitState((prev) => ({
-          ...prev,
-          peers: prev.peers.map((peer) => {
-            if (peer.id !== targetUserId) return peer;
-            nowFollowing = !peer.isFollowing;
-            return { ...peer, isFollowing: nowFollowing };
-          }),
-        }));
+        commitState((prev) => {
+          const existingPeer = prev.peers.find((peer) => peer.id === targetUserId);
+          if (existingPeer) {
+            nowFollowing = !existingPeer.isFollowing;
+          } else {
+            for (const list of Object.values(prev.guildMembersByDomain)) {
+              const found = list.find((m) => m.id === targetUserId);
+              if (found) {
+                nowFollowing = !found.isFollowing;
+                break;
+              }
+            }
+          }
+
+          const nextGuildMembersByDomain: typeof prev.guildMembersByDomain = {};
+          for (const [slug, list] of Object.entries(prev.guildMembersByDomain)) {
+            nextGuildMembersByDomain[slug] = list.map((m) =>
+              m.id === targetUserId ? { ...m, isFollowing: nowFollowing } : m,
+            );
+          }
+
+          return {
+            ...prev,
+            peers: prev.peers.map((peer) =>
+              peer.id === targetUserId ? { ...peer, isFollowing: nowFollowing } : peer,
+            ),
+            guildMembersByDomain: nextGuildMembersByDomain,
+          };
+        });
         if (getSnapshot().authMode === "supabase") {
           void fetch("/api/portal/action", {
             method: "POST",

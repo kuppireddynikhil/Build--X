@@ -30,6 +30,25 @@ export type GuildDomainOption = {
   description: string;
 };
 
+export type GuildMemberItem = {
+  id: string;
+  fullName: string;
+  rollNumber: string;
+  handle: string;
+  email: string;
+  departmentCode: string;
+  avatarUrl: string | null;
+  isFollowing: boolean;
+  followsYou: boolean;
+};
+
+export type GuildInvitedMemberInput = {
+  id: string;
+  name: string;
+  email: string;
+  rollNumber?: string;
+};
+
 export type GuildPostStatus = "pending_verification" | "verified" | "rejected" | "closed";
 
 export type GuildPostItem = {

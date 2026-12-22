@@ -21,6 +21,7 @@ import type {
   GuidanceReply,
   GuidanceRequest,
   GuildEmailTemplate,
+  GuildMemberItem,
   GuildPostItem,
   NetworkPeer,
   NotificationPreferenceItem,
@@ -1098,7 +1099,59 @@ export async function GET() {
 
   const joinedGuildSlugs: string[] = [];
   const guildMemberCounts: Record<string, number> = {};
+  const guildMembersByDomain: Record<string, GuildMemberItem[]> = {};
+
   if (!guildMembershipsRes.error && Array.isArray(guildMembershipsRes.data)) {
+    const guildUserIds = [
+      ...new Set(guildMembershipsRes.data.map((gm) => gm.user_id as string).filter(Boolean)),
+    ];
+    let guildMemberRows: GuildAuthorProfileRow[] = [];
+    if (guildUserIds.length > 0) {
+      const gmProfilesRes = await teamProfileLookup
+        .from("profiles")
+        .select("id, full_name, first_name, last_name, roll_number, username, email, department_code, avatar_url")
+        .in("id", guildUserIds);
+      if (!gmProfilesRes.error && gmProfilesRes.data) {
+        guildMemberRows = gmProfilesRes.data as (GuildAuthorProfileRow & {
+          username?: string | null;
+          department_code?: string | null;
+          avatar_url?: string | null;
+        })[];
+      } else {
+        const legacyGmRes = await teamProfileLookup
+          .from("profiles")
+          .select("id, full_name, roll_number, username, email, department_code, avatar_url")
+          .in("id", guildUserIds);
+        guildMemberRows = (legacyGmRes.data ?? []) as GuildAuthorProfileRow[];
+      }
+    }
+
+    const gmProfileById = new Map(
+      (
+        guildMemberRows as (GuildAuthorProfileRow & {
+          username?: string | null;
+          department_code?: string | null;
+          avatar_url?: string | null;
+        })[]
+      ).map((pr) => {
+        const joinedName = joinNameParts(pr.first_name ?? "", pr.last_name ?? "");
+        return [
+          pr.id,
+          {
+            id: pr.id,
+            fullName: joinedName || (pr.full_name ?? "SVCE Student"),
+            rollNumber: pr.roll_number ?? "",
+            handle: pr.username ?? "",
+            email: pr.email ?? "",
+            departmentCode: pr.department_code ?? "CSE",
+            avatarUrl: pr.avatar_url ?? null,
+            isFollowing: followingIds.has(pr.id),
+            followsYou: followerIds.has(pr.id),
+          } satisfies GuildMemberItem,
+        ];
+      }),
+    );
+
     for (const gm of guildMembershipsRes.data) {
       const slug = gm.domain_slug as string;
       const uid = gm.user_id as string;
@@ -1106,6 +1159,17 @@ export async function GET() {
       if (uid === user.id && !joinedGuildSlugs.includes(slug)) {
         joinedGuildSlugs.push(slug);
       }
+      const memberProfile = gmProfileById.get(uid);
+      if (memberProfile) {
+        if (!guildMembersByDomain[slug]) guildMembersByDomain[slug] = [];
+        if (!guildMembersByDomain[slug].some((m) => m.id === memberProfile.id)) {
+          guildMembersByDomain[slug].push(memberProfile);
+        }
+      }
+    }
+
+    for (const slug of Object.keys(guildMembersByDomain)) {
+      guildMembersByDomain[slug].sort((a, b) => a.fullName.localeCompare(b.fullName));
     }
   }
 
@@ -1125,6 +1189,7 @@ export async function GET() {
     guildInviteTemplate,
     joinedGuildSlugs,
     guildMemberCounts,
+    guildMembersByDomain,
     events,
     certificates,
     notifications,

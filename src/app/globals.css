@@ -165,3 +165,12 @@
     @apply outline-ring outline-2 outline-offset-2;
   }
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
