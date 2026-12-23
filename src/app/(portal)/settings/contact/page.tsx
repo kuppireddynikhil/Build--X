@@ -20,7 +20,7 @@ import {
 import { useState } from "react";
 
 const selectClass =
-  "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
+  "h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
 
 export default function ContactSettingsPage() {
   const { state, faqs, actions } = useStudentStore();
@@ -142,7 +142,7 @@ export default function ContactSettingsPage() {
           </CardHeader>
           <CardContent>
             <form
-              className="grid gap-4"
+              className="grid min-w-0 gap-4"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!message.trim()) {

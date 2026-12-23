@@ -161,6 +161,12 @@
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "cv11", "ss01";
   }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    min-width: 0;
+    max-width: 100%;
+  }
   :focus-visible {
     @apply outline-ring outline-2 outline-offset-2;
   }

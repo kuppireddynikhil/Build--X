@@ -18,7 +18,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 const selectClass =
-  "h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
+  "h-10 w-full min-w-0 max-w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
 
 export function GuidanceForm({
   redirectOnSuccess,
@@ -195,7 +195,7 @@ export function GuidanceForm({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="grid gap-6" onSubmit={handleSubmit}>
+          <form className="grid w-full min-w-0 gap-6" onSubmit={handleSubmit}>
             {formFields}
           </form>
         </CardContent>
@@ -211,9 +211,9 @@ export function GuidanceForm({
   ];
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[290px_minmax(0,1fr)]">
+    <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[290px_minmax(0,1fr)]">
       {/* Left Workflow Checklist Sidebar matching ProjectEditorForm */}
-      <aside className="bg-card border-border grid gap-4 rounded-2xl border p-5 shadow-xs lg:sticky lg:top-20">
+      <aside className="bg-card border-border grid min-w-0 gap-4 rounded-2xl border p-5 shadow-xs lg:sticky lg:top-20">
         <div>
           <p className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
             Workflow Checklist
@@ -257,7 +257,7 @@ export function GuidanceForm({
 
       {/* Right Multi-Section Guidance Form */}
       <form
-        className="bg-card border-border grid gap-8 rounded-2xl border p-6 shadow-xs sm:p-8"
+        className="bg-card border-border grid w-full min-w-0 gap-8 overflow-x-clip rounded-2xl border p-6 shadow-xs sm:p-8"
         onSubmit={handleSubmit}
       >
         {formFields}

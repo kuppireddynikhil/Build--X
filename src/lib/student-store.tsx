@@ -212,18 +212,6 @@ type StudentStoreActions = {
     invitedMembers?: GuildInvitedMemberInput[];
     repoUrl?: string;
   }) => Promise<{ ok: boolean; id?: string; error?: string }>;
-  sendGuildCollabInvite: (guildPostId: string) => Promise<{
-    ok: boolean;
-    alreadySent?: boolean;
-    ownerName?: string;
-    ownerEmail?: string;
-    subject?: string;
-    body?: string;
-    gmailUrl?: string | null;
-    mailtoUrl?: string | null;
-    emailDelivered?: boolean;
-    error?: string;
-  }>;
   toggleGuildMembership: (domainSlug: string) => Promise<{
     ok: boolean;
     joined?: boolean;
@@ -896,51 +884,6 @@ export function StudentStoreProvider({ children }: { children: React.ReactNode }
           return { ok: true, id: data.id, teamId: data.teamId };
         } catch {
           return { ok: false, error: "Network error while submitting to Guild." };
-        }
-      },
-
-      async sendGuildCollabInvite(guildPostId) {
-        const currentState = getSnapshot();
-        if (currentState.authMode !== "supabase") {
-          return { ok: false, error: "Supabase session is required to send an invitation." };
-        }
-        try {
-          const res = await fetch("/api/portal/action", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "sendGuildCollabInvite", guildPostId }),
-          });
-          const data = (await res.json().catch(() => null)) as
-            | {
-                ok?: boolean;
-                alreadySent?: boolean;
-                ownerName?: string;
-                ownerEmail?: string;
-                subject?: string;
-                body?: string;
-                gmailUrl?: string | null;
-                mailtoUrl?: string | null;
-                emailDelivered?: boolean;
-                error?: string;
-              }
-            | null;
-          if (!res.ok || !data?.ok) {
-            return { ok: false, error: data?.error ?? "Unable to send collaboration invite." };
-          }
-          await fetchPortalMeAndCommit();
-          return {
-            ok: true,
-            alreadySent: data.alreadySent,
-            ownerName: data.ownerName,
-            ownerEmail: data.ownerEmail,
-            subject: data.subject,
-            body: data.body,
-            gmailUrl: data.gmailUrl,
-            mailtoUrl: data.mailtoUrl,
-            emailDelivered: data.emailDelivered,
-          };
-        } catch {
-          return { ok: false, error: "Network error while sending collaboration invite." };
         }
       },
 

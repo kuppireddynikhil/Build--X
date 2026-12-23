@@ -26,9 +26,8 @@ import { Input, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { validatePhoneNumber } from "@/lib/auth-config";
 import { useStudentStore } from "@/lib/student-store";
-import type { GuildInvitedMemberInput, GuildPostItem } from "@/lib/types";
+import type { GuildInvitedMemberInput } from "@/lib/types";
 import {
-  formatDate,
   formatStudentTag,
   initials,
   isValidEmailLookupPrefix,
@@ -37,15 +36,12 @@ import {
 import {
   ArrowLeft,
   Clock,
-  ExternalLink,
   FilePlus2,
   FolderKanban,
   Loader2,
   Lock,
-  Mail,
   Search,
   Send,
-  ShieldCheck,
   UserCheck,
   UserPlus,
   Users,
@@ -55,33 +51,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
-const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 const MAX_GUILD_INVITE_MEMBERS = 4;
 
 const selectClass =
-  "h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
-
-function formatCooldownRemaining(ms: number): string {
-  const totalMinutes = Math.max(1, Math.ceil(ms / 60_000));
-  const days = Math.floor(totalMinutes / (24 * 60));
-  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-  const minutes = totalMinutes % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
-}
-
-type SentMailPreview = {
-  projectTitle: string;
-  ownerName: string;
-  ownerEmail: string;
-  subject: string;
-  body: string;
-  gmailUrl: string | null;
-  mailtoUrl: string | null;
-  emailDelivered: boolean;
-  alreadySent: boolean;
-};
+  "h-10 w-full min-w-0 max-w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
 
 type ProfileLookupMatch = {
   id: string;
@@ -121,18 +94,6 @@ export default function GuildDomainPage() {
   const [membersPopupOpen, setMembersPopupOpen] = useState(false);
   const [memberFilterQuery, setMemberFilterQuery] = useState("");
 
-  // Collaboration email modal + 2-day resend lock
-  const [invitingPostId, setInvitingPostId] = useState<string | null>(null);
-  const [mailPreview, setMailPreview] = useState<SentMailPreview | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const contactPhone = (state.viewer.phone ?? "").trim();
 
   // Verified Explore Projects belonging to this domain
@@ -150,15 +111,6 @@ export default function GuildDomainPage() {
             new Date(a.publishedAt ?? a.updatedAt).getTime(),
         ),
     [state.projects, domainSlug],
-  );
-
-  // Admin-verified collaboration requests in this domain
-  const verifiedPosts = useMemo(
-    () =>
-      state.guildPosts.filter(
-        (post) => post.domainSlug === domainSlug && post.status === "verified",
-      ),
-    [state.guildPosts, domainSlug],
   );
 
   const myPendingOrRejected = useMemo(
@@ -378,40 +330,6 @@ export default function GuildDomainPage() {
     }
   };
 
-  const handleSendCollabInvite = async (post: GuildPostItem) => {
-    if (invitingPostId) return;
-    setInvitingPostId(post.id);
-    try {
-      const res = await actions.sendGuildCollabInvite(post.id);
-      if (!res.ok) {
-        toast.error(res.error ?? "Unable to send collaboration invitation.");
-        return;
-      }
-
-      toast.success(
-        res.alreadySent
-          ? `Opened collaboration email template for "${post.projectTitle}".`
-          : `Collaboration invite sent and added to Teams!`,
-      );
-
-      if (res.subject && res.body) {
-        setMailPreview({
-          projectTitle: post.projectTitle,
-          ownerName: res.ownerName ?? post.authorName,
-          ownerEmail: res.ownerEmail ?? post.authorEmail,
-          subject: res.subject,
-          body: res.body,
-          gmailUrl: res.gmailUrl ?? null,
-          mailtoUrl: res.mailtoUrl ?? null,
-          emailDelivered: Boolean(res.emailDelivered),
-          alreadySent: Boolean(res.alreadySent),
-        });
-      }
-    } finally {
-      setInvitingPostId(null);
-    }
-  };
-
   if (!domain) {
     return (
       <div className="grid gap-6">
@@ -497,8 +415,8 @@ export default function GuildDomainPage() {
                 </CardHeader>
                 <CardContent className="grid gap-2 text-xs">
                   <p className="text-muted-foreground">
-                    Once verified by a Build-X administrator, this project will appear publicly in the{" "}
-                    {domain.name} Guild and your team will appear on Teams.
+                    Once verified by a Build-X administrator, your team and selected collaborators
+                    will appear on Teams.
                   </p>
                   {post.adminNote ? (
                     <p className="text-destructive font-medium">Admin Note: {post.adminNote}</p>
@@ -525,154 +443,21 @@ export default function GuildDomainPage() {
         </div>
 
         {domainVerifiedProjects.length === 0 ? (
-          <Card>
-            <CardContent className="text-muted-foreground py-6 text-center text-sm">
-              No verified showcase projects in {domain.name} yet.
-            </CardContent>
-          </Card>
+          <EmptyState
+            icon={FolderKanban}
+            title={`No verified ${domain.name} projects yet`}
+            description="Complete projects verified by Build-X administrators in this category will appear here automatically."
+            action={
+              <Button asChild variant="outline">
+                <Link href="/upload">Upload a Project</Link>
+              </Button>
+            }
+          />
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {domainVerifiedProjects.map((project) => (
               <PortalProjectCard key={project.id} project={project} />
             ))}
-          </div>
-        )}
-      </section>
-
-      {/* Admin-Verified Collaboration Projects (with Send Invite / Resend Invite) */}
-      <section className="grid gap-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold">
-            Admin-Verified Collaboration Projects ({verifiedPosts.length})
-          </h2>
-        </div>
-
-        {verifiedPosts.length === 0 ? (
-          <EmptyState
-            icon={ShieldCheck}
-            title={`No verified collaboration builds in ${domain.name} yet`}
-            description="Upload a guidance-required project to find specialists. Once verified by an admin, it will appear here for collaborators."
-            action={
-              <Button type="button" onClick={handleOpenUpload}>
-                <FilePlus2 className="size-4" aria-hidden /> Upload Guidance Required Project
-              </Button>
-            }
-          />
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {verifiedPosts.map((post) => {
-              const isOwn = post.authorId === state.viewer.id;
-              return (
-                <Card key={post.id} className="flex flex-col justify-between">
-                  <CardHeader className="pb-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
-                          Admin Verified
-                        </Badge>
-                        <Badge variant="secondary">{post.departmentCode}</Badge>
-                      </div>
-                      <span className="text-muted-foreground text-xs">
-                        {formatDate(post.verifiedAt ?? post.createdAt)}
-                      </span>
-                    </div>
-                    <CardTitle className="mt-2 text-lg">{post.projectTitle}</CardTitle>
-                  </CardHeader>
-
-                  <CardContent className="grid gap-4 text-sm">
-                    {post.problemStatement ? (
-                      <div className="grid gap-1 text-xs">
-                        <p className="font-semibold">Problem Statement</p>
-                        <p className="text-muted-foreground whitespace-pre-line leading-relaxed">
-                          {post.problemStatement}
-                        </p>
-                      </div>
-                    ) : null}
-
-                    <div className="grid gap-1 text-xs">
-                      <p className="font-semibold">Project Abstract</p>
-                      <p className="text-muted-foreground whitespace-pre-line leading-relaxed">
-                        {post.abstract}
-                      </p>
-                    </div>
-
-                    <div className="bg-muted/50 grid gap-1.5 rounded-xl border p-3 text-xs">
-                      <span className="inline-flex items-center gap-1.5 font-medium">
-                        <Users className="size-3.5 text-accent-brand" aria-hidden />
-                        Team: {post.teamName}
-                      </span>
-                      <p className="text-muted-foreground">
-                        Uploaded by{" "}
-                        <Link
-                          href={isOwn ? "/profile" : `/profile/${post.authorId}`}
-                          className="text-foreground hover:text-accent-brand font-medium hover:underline"
-                        >
-                          {post.authorName}
-                        </Link>
-                      </p>
-                      {post.repoUrl ? (
-                        <a
-                          href={post.repoUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-accent-brand inline-flex w-fit items-center gap-1 font-medium hover:underline"
-                        >
-                          GitHub URL <ExternalLink className="size-3" aria-hidden />
-                        </a>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                      {isOwn ? (
-                        <span className="text-muted-foreground text-xs font-medium">
-                          Your verified project · {post.inviteCount} collaboration{" "}
-                          {post.inviteCount === 1 ? "request" : "requests"} received
-                        </span>
-                      ) : (
-                        (() => {
-                          const sentMs = post.myInviteSentAt
-                            ? new Date(post.myInviteSentAt).getTime()
-                            : NaN;
-                          const remainingLockMs =
-                            post.hasSentInvite && Number.isFinite(sentMs)
-                              ? Math.max(0, TWO_DAYS_MS - (nowMs - sentMs))
-                              : 0;
-                          const isLockedByCooldown = post.hasSentInvite && remainingLockMs > 0;
-
-                          return (
-                            <>
-                              <span className="text-muted-foreground text-xs">
-                                {post.hasSentInvite
-                                  ? isLockedByCooldown
-                                    ? `On a recent interest · Locked (${formatCooldownRemaining(remainingLockMs)})`
-                                    : "On a recent interest"
-                                  : "Interested in helping this team?"}
-                              </span>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant={post.hasSentInvite ? "outline" : "default"}
-                                disabled={invitingPostId === post.id || isLockedByCooldown}
-                                onClick={() => void handleSendCollabInvite(post)}
-                              >
-                                {invitingPostId === post.id ? (
-                                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                                ) : isLockedByCooldown ? (
-                                  <Lock className="size-4" aria-hidden />
-                                ) : (
-                                  <Send className="size-4" aria-hidden />
-                                )}
-                                {post.hasSentInvite ? "Resend Invite" : "Send Invite"}
-                              </Button>
-                            </>
-                          );
-                        })()
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
           </div>
         )}
       </section>
@@ -805,8 +590,8 @@ export default function GuildDomainPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <form className="grid gap-4" onSubmit={handleUploadSubmit}>
-            <div className="grid gap-4 sm:grid-cols-2">
+          <form className="grid w-full min-w-0 gap-4" onSubmit={handleUploadSubmit}>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <FormField label="Student Name" htmlFor="guild-student">
                 <Input id="guild-student" value={state.viewer.fullName} disabled />
               </FormField>
@@ -815,7 +600,7 @@ export default function GuildDomainPage() {
               </FormField>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <FormField label="Department" htmlFor="guild-dept" required>
                 <select
                   id="guild-dept"
@@ -843,7 +628,7 @@ export default function GuildDomainPage() {
               </FormField>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <FormField label="Team Name" htmlFor="guild-team-name" required>
                 <Input
                   id="guild-team-name"
@@ -855,7 +640,7 @@ export default function GuildDomainPage() {
               </FormField>
 
               <FormField label="Contact Information" htmlFor="guild-phone" required>
-                <div className="relative">
+                <div className="relative w-full min-w-0">
                   <Input
                     id="guild-phone"
                     type="tel"
@@ -911,8 +696,8 @@ export default function GuildDomainPage() {
             </FormField>
 
             {/* Multi-select member picker (up to 4 members at a time) */}
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
+            <div className="grid min-w-0 gap-2">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <label htmlFor="guild-member-search" className="text-sm font-medium">
                   Select Guild Collaborators (optional)
                 </label>
@@ -921,7 +706,7 @@ export default function GuildDomainPage() {
                 </span>
               </div>
 
-              <div className="relative">
+              <div className="relative w-full min-w-0">
                 <Search
                   className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
                   aria-hidden
@@ -968,7 +753,7 @@ export default function GuildDomainPage() {
               ) : null}
 
               {searchCandidates.length > 0 ? (
-                <div className="bg-popover border-border max-h-48 overflow-y-auto rounded-xl border shadow-xs">
+                <div className="bg-popover border-border max-h-48 w-full max-w-full overflow-x-hidden overflow-y-auto rounded-xl border shadow-xs">
                   {searchCandidates.map((cand) => {
                     const isPicked = selectedInvitees.some(
                       (m) =>
@@ -983,9 +768,9 @@ export default function GuildDomainPage() {
                         type="button"
                         disabled={atLimit}
                         onClick={() => handleToggleCandidate(cand)}
-                        className="hover:bg-accent disabled:bg-muted/40 flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="hover:bg-accent disabled:bg-muted/40 flex w-full min-w-0 items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-semibold">
                             {cand.fullName}
                             {cand.inGuild ? (
@@ -1053,59 +838,6 @@ export default function GuildDomainPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Predefined Collaboration Invitation Email Preview Dialog */}
-      <Dialog open={Boolean(mailPreview)} onOpenChange={(open) => !open && setMailPreview(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Mail className="text-accent-brand size-5" aria-hidden />
-              Collaboration Email Ready
-            </DialogTitle>
-            <DialogDescription>
-              {mailPreview?.emailDelivered
-                ? `Email delivered to ${mailPreview.ownerEmail} using the Admin Dashboard template.`
-                : `Your collaboration invite was recorded in Teams & Build-X. Send this predefined mail directly to ${mailPreview?.ownerName} (${mailPreview?.ownerEmail || "project owner"}) with your name and roll number.`}
-            </DialogDescription>
-          </DialogHeader>
-
-          {mailPreview ? (
-            <div className="grid gap-3 text-xs">
-              <div className="bg-muted/40 rounded-lg border p-3">
-                <p className="text-muted-foreground">To:</p>
-                <p className="font-medium">
-                  {mailPreview.ownerEmail
-                    ? `${mailPreview.ownerName} (${mailPreview.ownerEmail})`
-                    : mailPreview.ownerName}
-                </p>
-                <p className="text-muted-foreground mt-2">Subject:</p>
-                <p className="font-medium">{mailPreview.subject}</p>
-                <p className="text-muted-foreground mt-2">Predefined Message:</p>
-                <pre className="mt-1 font-sans leading-relaxed whitespace-pre-wrap">
-                  {mailPreview.body}
-                </pre>
-              </div>
-            </div>
-          ) : null}
-
-          <DialogFooter className="flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => setMailPreview(null)}>
-              Close
-            </Button>
-            {mailPreview?.mailtoUrl ? (
-              <Button asChild variant="outline">
-                <a href={mailPreview.mailtoUrl}>Send via Email</a>
-              </Button>
-            ) : null}
-            {mailPreview?.gmailUrl ? (
-              <Button asChild className="bg-accent-brand hover:bg-accent-brand/90 text-white">
-                <a href={mailPreview.gmailUrl} target="_blank" rel="noopener noreferrer">
-                  <Mail className="size-4" aria-hidden /> Send via Gmail
-                </a>
-              </Button>
-            ) : null}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -27,7 +27,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const selectClass =
-  "h-10 w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
+  "h-10 w-full min-w-0 max-w-full rounded-lg border bg-background px-3 text-sm shadow-2xs focus-visible:outline-2 focus-visible:outline-ring";
 
 type TeamMemberDraft = {
   userId?: string;
@@ -352,9 +352,9 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
   ];
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[290px_minmax(0,1fr)]">
+    <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[290px_minmax(0,1fr)]">
       {/* Left Workflow Checklist Sidebar */}
-      <aside className="bg-card border-border grid gap-4 rounded-2xl border p-5 shadow-xs lg:sticky lg:top-20">
+      <aside className="bg-card border-border grid min-w-0 gap-4 rounded-2xl border p-5 shadow-xs lg:sticky lg:top-20">
         <div>
           <p className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
             Workflow Checklist
@@ -398,7 +398,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
 
       {/* Right Multi-Section Form Card */}
       <form
-        className="bg-card border-border grid gap-8 rounded-2xl border p-6 shadow-xs sm:p-8"
+        className="bg-card border-border grid w-full min-w-0 gap-8 overflow-x-clip rounded-2xl border p-6 shadow-xs sm:p-8"
         onSubmit={(e) => {
           e.preventDefault();
           void handleSave("submit");
@@ -583,7 +583,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
                     Project Owner
                   </span>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid min-w-0 gap-3 sm:grid-cols-3">
                   <FormField label="Name" htmlFor="lead-name">
                     <Input
                       id="lead-name"
@@ -627,8 +627,8 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
                 </div>
 
                 {collaborators.length < MAX_TEAM_COLLABORATORS ? (
-                  <div className="relative">
-                    <div className="relative">
+                  <div className="relative w-full min-w-0">
+                    <div className="relative w-full min-w-0">
                       <Search
                         className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
                         aria-hidden
@@ -668,7 +668,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
                       <div
                         role="listbox"
                         aria-label="Matching team members by email"
-                        className="bg-popover border-border mt-1.5 max-h-72 overflow-y-auto rounded-xl border shadow-md"
+                        className="bg-popover border-border mt-1.5 max-h-72 w-full max-w-full overflow-x-hidden overflow-y-auto rounded-xl border shadow-md"
                       >
                         {lookupError ? (
                           <p className="text-destructive px-3.5 py-2.5 text-xs font-medium">
@@ -697,9 +697,9 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
                                   aria-selected={alreadyAdded}
                                   disabled={alreadyAdded}
                                   onClick={() => handleSelectCollaborator(match)}
-                                  className="hover:bg-accent disabled:bg-muted/40 flex w-full items-center justify-between gap-3 border-b px-3.5 py-2.5 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
+                                  className="hover:bg-accent disabled:bg-muted/40 flex w-full min-w-0 items-center justify-between gap-3 border-b px-3.5 py-2.5 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
-                                  <div className="min-w-0">
+                                  <div className="min-w-0 flex-1">
                                     <p className="truncate text-sm font-semibold">{match.fullName}</p>
                                     <p className="text-muted-foreground truncate text-xs">
                                       {match.email}
@@ -731,7 +731,7 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
                   {collaborators.map((member, idx) => (
                     <div
                       key={member.userId ?? `${member.name}-${idx}`}
-                      className="border-border/80 bg-muted/20 grid items-end gap-3 rounded-xl border p-3.5 sm:grid-cols-[1fr_160px_1fr_auto]"
+                      className="border-border/80 bg-muted/20 grid min-w-0 items-end gap-3 rounded-xl border p-3.5 sm:grid-cols-[minmax(0,1fr)_160px_minmax(0,1fr)_auto]"
                     >
                       <FormField label="Member Name" htmlFor={`collab-name-${idx}`}>
                         <Input
@@ -808,8 +808,8 @@ export function ProjectEditorForm({ initial }: { initial?: StudentProject }) {
           </div>
 
           {achievements.map((achievement, index) => (
-            <div key={achievement.id} className="border-border/80 grid gap-3 rounded-xl border p-3 sm:grid-cols-[1fr_180px_auto]">
-              <div className="grid gap-2">
+            <div key={achievement.id} className="border-border/80 grid min-w-0 gap-3 rounded-xl border p-3 sm:grid-cols-[minmax(0,1fr)_180px_auto]">
+              <div className="grid min-w-0 gap-2">
                 <Input
                   aria-label="Achievement title"
                   value={achievement.title}

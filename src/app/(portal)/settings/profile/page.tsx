@@ -46,7 +46,7 @@ import {
 import { useMemo, useState } from "react";
 
 const selectClass =
-  "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
+  "h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
 
 const OTHER_SKILL_VALUE = "__other__";
 
@@ -262,7 +262,7 @@ function EditProfileForm() {
       />
 
       <form
-        className="grid w-full gap-6"
+        className="grid w-full min-w-0 gap-6"
         onSubmit={async (e) => {
           e.preventDefault();
           if (!firstName.trim() || !lastName.trim() || !handle.trim()) {
@@ -346,7 +346,7 @@ function EditProfileForm() {
               Update your avatar, personal details, skills, education, and portfolio links.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-6">
+          <CardContent className="grid min-w-0 gap-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
               <Avatar className="size-20 shrink-0">
                 {avatarUrl ? <AvatarImage src={avatarUrl} alt={computedFullName} /> : null}
@@ -463,7 +463,7 @@ function EditProfileForm() {
             </FormField>
 
             {/* Skills Dropdown with 'Other' at the top */}
-            <div className="grid gap-2">
+            <div className="grid min-w-0 gap-2">
               <label htmlFor="ep-skill-select" className="text-sm font-medium">
                 Skills
               </label>
@@ -553,7 +553,7 @@ function EditProfileForm() {
             </div>
 
             {/* Structured Education Details (SSC / Inter / BTech + incremental '+ Add Education Detail') */}
-            <div className="grid gap-4 border-t pt-5">
+            <div className="grid min-w-0 gap-4 border-t pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold">Education Details</h3>
@@ -616,7 +616,7 @@ function EditProfileForm() {
               ) : null}
 
               {activeDraft ? (
-                <div className="bg-muted/20 grid gap-4 rounded-xl border p-4">
+                <div className="bg-muted/20 grid min-w-0 gap-4 rounded-xl border p-4">
                   <FormField label="Education Level" htmlFor="ep-edu-level" required>
                     <select
                       id="ep-edu-level"
@@ -951,7 +951,7 @@ function EditProfileForm() {
       </form>
 
       <form
-        className="w-full"
+        className="w-full min-w-0"
         onSubmit={(e) => {
           e.preventDefault();
           if (!currentPw || newPw.length < 8) {
@@ -978,7 +978,7 @@ function EditProfileForm() {
               Update your account password using your current credentials.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4">
+          <CardContent className="grid min-w-0 gap-4">
             <FormField label="Current Password" htmlFor="pw-cur" required>
               <Input
                 id="pw-cur"

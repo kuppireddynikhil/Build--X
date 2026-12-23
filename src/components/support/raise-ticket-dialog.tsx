@@ -39,7 +39,7 @@ import type {
 import { cn } from "@/lib/utils";
 
 const selectClass =
-  "border-input focus-visible:ring-ring/50 flex h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50";
+  "border-input focus-visible:ring-ring/50 flex h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -308,10 +308,10 @@ export function RaiseTicketDialog({
           <form
             id="raise-ticket-form"
             onSubmit={handleSubmit}
-            className="flex min-h-0 flex-1 flex-col"
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
             noValidate
           >
-            <div className="grid gap-5 overflow-y-auto px-6 py-5">
+            <div className="grid min-w-0 gap-5 overflow-y-auto px-6 py-5">
               {missingProfileFields.length > 0 ? (
                 <div
                   role="alert"

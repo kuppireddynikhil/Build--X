@@ -75,13 +75,6 @@ export function doesProjectMatchDomain(
 }
 
 function guildStatusBadge(status: string) {
-  if (status === "verified") {
-    return (
-      <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
-        Admin Verified
-      </Badge>
-    );
-  }
   if (status === "rejected") {
     return <Badge variant="danger">Needs Updates</Badge>;
   }
@@ -102,17 +95,17 @@ export function GuildsDirectory() {
           isVerifiedProjectStatus(p.status) &&
           doesProjectMatchDomain(p.tags, domain.slug),
       ).length;
-      const collabCount = state.guildPosts.filter(
-        (post) => post.domainSlug === domain.slug && post.status === "verified",
-      ).length;
-      counts.set(domain.slug, showcaseCount + collabCount);
+      counts.set(domain.slug, showcaseCount);
     }
 
     return counts;
-  }, [state.projects, state.guildPosts, taxonomy.guildDomains]);
+  }, [state.projects, taxonomy.guildDomains]);
 
   const mySubmissions = useMemo(
-    () => state.guildPosts.filter((post) => post.authorId === state.viewer.id),
+    () =>
+      state.guildPosts.filter(
+        (post) => post.authorId === state.viewer.id && post.status !== "verified",
+      ),
     [state.guildPosts, state.viewer.id],
   );
 
@@ -241,7 +234,9 @@ export function GuildsDirectory() {
 
       {mySubmissions.length > 0 ? (
         <section className="grid gap-3">
-          <h2 className="text-base font-bold">Your Guild Project Submissions ({mySubmissions.length})</h2>
+          <h2 className="text-base font-bold">
+            Guidance Submissions Awaiting Verification ({mySubmissions.length})
+          </h2>
           <div className="grid gap-4 md:grid-cols-2">
             {mySubmissions.map((post) => (
               <Card key={post.id}>

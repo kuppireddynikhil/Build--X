@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import {
-  DEFAULT_GUILD_INVITE_TEMPLATE,
   DEFAULT_NOTIFICATION_PREFS,
   GUILD_DOMAINS,
 } from "@/lib/portal-constants";
@@ -348,7 +347,6 @@ type ActionBody =
     invitedMembers?: { id: string; name: string; email: string; rollNumber?: string }[];
     repoUrl?: string;
   }
-  | { action: "sendGuildCollabInvite"; guildPostId: string }
   | { action: "respondGuildInvite"; inviteId: string; decision: "accept" | "decline" }
   | { action: "revokeGuildInvite"; inviteId: string }
   | { action: "toggleGuildMembership"; domainSlug: string }
@@ -1022,7 +1020,6 @@ export async function POST(request: Request) {
             .select("id, status")
             .eq("team_id", payload.teamId)
             .ilike("email", escapedEmail)
-            .eq("status", "pending")
             .limit(1)
             .maybeSingle(),
         ]);
@@ -1592,223 +1589,6 @@ export async function POST(request: Request) {
       });
 
       return NextResponse.json({ ok: true, joined: true });
-    }
-
-    case "sendGuildCollabInvite": {
-      const dbClient = createAdminSupabaseClient() ?? supabase;
-      const { data: post } = await dbClient
-        .from("guild_posts")
-        .select("*")
-        .eq("id", payload.guildPostId)
-        .maybeSingle();
-
-      if (!post || post.status !== "verified") {
-        return NextResponse.json(
-          { ok: false, error: "This verified Guild project is unavailable." },
-          { status: 404 },
-        );
-      }
-      if (post.author_id === user.id) {
-        return NextResponse.json(
-          { ok: false, error: "You cannot send a collaboration invite to your own submission." },
-          { status: 400 },
-        );
-      }
-
-      const [{ data: ownerProfile }, { data: tplRow }, { data: existingInvite }] =
-        await Promise.all([
-          dbClient
-            .from("profiles")
-            .select("full_name, email, roll_number")
-            .eq("id", post.author_id)
-            .maybeSingle(),
-          dbClient
-            .from("guild_email_templates")
-            .select("subject_template, body_template")
-            .eq("key", "guild_collab_invite")
-            .maybeSingle(),
-          dbClient
-            .from("guild_collab_invites")
-            .select("id, email_subject, email_body, created_at, updated_at, status")
-            .eq("guild_post_id", payload.guildPostId)
-            .eq("applicant_id", user.id)
-            .maybeSingle(),
-        ]);
-
-      const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
-      let isResendAfterCooldown = false;
-
-      if (existingInvite) {
-        const lastSentIso =
-          (existingInvite.updated_at as string | null) ??
-          (existingInvite.created_at as string | null);
-        const lastSentMs = lastSentIso ? new Date(lastSentIso).getTime() : 0;
-        const elapsedMs = Number.isFinite(lastSentMs) ? Date.now() - lastSentMs : TWO_DAYS_MS;
-
-        if (elapsedMs < TWO_DAYS_MS) {
-          const remainingMs = TWO_DAYS_MS - elapsedMs;
-          const totalMinutes = Math.ceil(remainingMs / 60_000);
-          const days = Math.floor(totalMinutes / (24 * 60));
-          const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-          const mins = totalMinutes % 60;
-          const remainingLabel =
-            days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
-          return NextResponse.json(
-            {
-              ok: false,
-              error: `Invite is locked for 2 days after sending. You can resend in ${remainingLabel}.`,
-            },
-            { status: 429 },
-          );
-        }
-        isResendAfterCooldown = true;
-      }
-
-      const ownerName = (ownerProfile?.full_name as string | null) ?? "Project Lead";
-      const ownerEmail = (ownerProfile?.email as string | null) ?? "";
-      const template = tplRow
-        ? {
-            subjectTemplate: tplRow.subject_template as string,
-            bodyTemplate: tplRow.body_template as string,
-          }
-        : DEFAULT_GUILD_INVITE_TEMPLATE;
-
-      const vars: Record<string, string> = {
-        "{{owner_name}}": ownerName,
-        "{{applicant_name}}": profile.full_name,
-        "{{applicant_roll_number}}": profile.roll_number || "N/A",
-        "{{applicant_department}}": profile.department_code || "SVCE",
-        "{{applicant_email}}": profile.email || user.email || "",
-        "{{applicant_phone}}": profile.phone || "Not provided",
-        "{{project_title}}": post.project_title as string,
-        "{{team_name}}": post.team_name as string,
-        "{{domain_name}}": post.domain_name as string,
-      };
-
-      const renderTemplate = (raw: string) =>
-        Object.entries(vars).reduce((acc, [token, val]) => acc.split(token).join(val), raw);
-
-      const emailSubject = renderTemplate(template.subjectTemplate);
-      const emailBody = renderTemplate(template.bodyTemplate);
-      const now = new Date().toISOString();
-
-      if (isResendAfterCooldown && existingInvite) {
-        const { error: resendErr } = await dbClient
-          .from("guild_collab_invites")
-          .update({
-            applicant_name: profile.full_name,
-            applicant_roll_number: profile.roll_number ?? "",
-            applicant_email: profile.email || user.email || "",
-            email_subject: emailSubject,
-            email_body: emailBody,
-            status: "pending",
-            created_at: now,
-            updated_at: now,
-          })
-          .eq("id", existingInvite.id);
-
-        if (resendErr) {
-          return NextResponse.json({ ok: false, error: resendErr.message }, { status: 400 });
-        }
-      } else {
-        const { error: invErr } = await supabase.from("guild_collab_invites").insert({
-          guild_post_id: payload.guildPostId,
-          applicant_id: user.id,
-          applicant_name: profile.full_name,
-          applicant_roll_number: profile.roll_number ?? "",
-          applicant_email: profile.email || user.email || "",
-          email_subject: emailSubject,
-          email_body: emailBody,
-        });
-
-        if (invErr) {
-          return NextResponse.json({ ok: false, error: invErr.message }, { status: 400 });
-        }
-      }
-
-      await dbClient.from("notifications").insert([
-        {
-          user_id: post.author_id,
-          type: "guild.collab_invite",
-          title: `${profile.full_name} (${profile.roll_number || "Student"}) is interested in "${post.project_title}"`,
-          body: withNotificationDateMessage(
-            `Domain: ${post.domain_name} · Team: ${post.team_name} · Contact: ${profile.email || user.email || ""}`,
-            now,
-          ),
-          href: `/guilds/${post.domain_slug}`,
-        },
-        {
-          user_id: user.id,
-          type: "guild.collab_invite_sent",
-          title: `Collaboration interest ${isResendAfterCooldown ? "resent" : "sent"} for "${post.project_title}"`,
-          body: withNotificationDateMessage(`Sent to ${ownerName} (${post.team_name})`, now),
-          href: `/guilds/${post.domain_slug}`,
-        },
-      ]);
-
-      // Deliver real outbound email when Resend or Webhook is configured
-      let emailDelivered = false;
-      const resendApiKey = process.env.RESEND_API_KEY?.trim();
-      const resendFrom = process.env.RESEND_FROM_EMAIL?.trim() || "Build-X <onboarding@resend.dev>";
-      const webhookUrl = process.env.GUILD_EMAIL_WEBHOOK_URL?.trim();
-
-      if (resendApiKey && ownerEmail) {
-        try {
-          const emailRes = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${resendApiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              from: resendFrom,
-              to: [ownerEmail],
-              reply_to: profile.email || user.email || undefined,
-              subject: emailSubject,
-              text: emailBody,
-            }),
-          });
-          emailDelivered = emailRes.ok;
-        } catch {
-          emailDelivered = false;
-        }
-      } else if (webhookUrl && ownerEmail) {
-        try {
-          const hookRes = await fetch(webhookUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              to: ownerEmail,
-              toName: ownerName,
-              replyTo: profile.email || user.email || "",
-              subject: emailSubject,
-              text: emailBody,
-            }),
-          });
-          emailDelivered = hookRes.ok;
-        } catch {
-          emailDelivered = false;
-        }
-      }
-
-      const gmailUrl = ownerEmail
-        ? `https://mail.google.com/mail/u/0/?fs=1&to=${encodeURIComponent(ownerEmail)}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}&tf=cm`
-        : null;
-      const mailtoUrl = ownerEmail
-        ? `mailto:${encodeURIComponent(ownerEmail)}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`
-        : null;
-
-      return NextResponse.json({
-        ok: true,
-        alreadySent: isResendAfterCooldown,
-        ownerName,
-        ownerEmail,
-        subject: emailSubject,
-        body: emailBody,
-        gmailUrl,
-        mailtoUrl,
-        emailDelivered,
-      });
     }
 
     case "respondGuildInvite": {

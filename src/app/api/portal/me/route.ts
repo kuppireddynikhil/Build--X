@@ -522,13 +522,63 @@ export async function GET() {
         gp.team_id = resolvedTeamId;
 
         if (!teamsRes.data?.some((t) => t.id === resolvedTeamId)) {
-          const { data: hydratedTeam } = await supabase
+          let { data: hydratedTeam } = await supabase
             .from("teams")
             .select("*, team_members(*)")
             .eq("id", resolvedTeamId)
             .maybeSingle();
+          if (!hydratedTeam && teamAdmin !== supabase) {
+            ({ data: hydratedTeam } = await teamAdmin
+              .from("teams")
+              .select("*, team_members(*)")
+              .eq("id", resolvedTeamId)
+              .maybeSingle());
+          }
           if (hydratedTeam && Array.isArray(teamsRes.data)) {
             teamsRes.data.unshift(hydratedTeam);
+          }
+        }
+
+        // Dispatch team invites for pre-selected Guild collaborators if not sent yet by trigger
+        const preselected = Array.isArray(gp.invited_members)
+          ? (gp.invited_members as { id?: string; name?: string; email?: string }[])
+          : [];
+        if (preselected.length > 0) {
+          let insertedAny = false;
+          for (const member of preselected) {
+            const mEmail = member.email?.trim().toLowerCase();
+            if (!mEmail || (member.id && member.id === user.id)) continue;
+            const escapedMemberEmail = mEmail.replace(/[\\%_]/g, "\\$&");
+            const { data: existingInv } = await teamAdmin
+              .from("team_invites")
+              .select("id")
+              .eq("team_id", resolvedTeamId)
+              .ilike("email", escapedMemberEmail)
+              .limit(1)
+              .maybeSingle();
+            if (!existingInv) {
+              const { error: invInsErr } = await teamAdmin.from("team_invites").insert({
+                team_id: resolvedTeamId,
+                team_name: teamName,
+                project_id: (gp.project_id as string | null) ?? null,
+                project_title: gp.project_title as string,
+                email: mEmail,
+                invitee_name: member.name?.trim() || null,
+                role_label: "Collaborator",
+                invited_by: user.id,
+                invited_by_name: p.full_name,
+              });
+              if (!invInsErr) insertedAny = true;
+            }
+          }
+          if (insertedAny) {
+            const { data: refreshedInvites } = await supabase
+              .from("team_invites")
+              .select("*")
+              .order("created_at", { ascending: false });
+            if (Array.isArray(refreshedInvites) && Array.isArray(invitesRes.data)) {
+              invitesRes.data.splice(0, invitesRes.data.length, ...refreshedInvites);
+            }
           }
         }
       }

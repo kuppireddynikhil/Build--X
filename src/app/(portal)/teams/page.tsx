@@ -27,7 +27,7 @@ import { useStudentStore } from "@/lib/student-store";
 import { formatDate, isValidEmailLookupPrefix } from "@/lib/utils";
 import { Check, ChevronDown, Loader2, Lock, Mail, Pencil, Phone, Search, Trash2, Users, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 type ProfileLookupMatch = {
   id: string;
@@ -40,7 +40,7 @@ type ProfileLookupMatch = {
 };
 
 const selectClass =
-  "h-9 w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
+  "h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm shadow-xs focus-visible:outline-2 focus-visible:outline-ring";
 
 export default function TeamsPage() {
   const { state, actions } = useStudentStore();
@@ -81,6 +81,32 @@ export default function TeamsPage() {
   const canQueryInviteEmail =
     !selectedInvitee && isValidEmailLookupPrefix(cleanInvEmail);
 
+  const getTeamInviteBlockReason = useCallback(
+    (
+      match: { id: string; email: string },
+      teamId: string = effectiveTeamId,
+    ): "in_team" | "already_invited" | null => {
+      const targetTeam = state.teams.find((t) => t.id === teamId) ?? null;
+      const emailLower = match.email.toLowerCase();
+      if (
+        targetTeam?.members.some(
+          (m) => m.id === match.id || (m.email ?? "").toLowerCase() === emailLower,
+        )
+      ) {
+        return "in_team";
+      }
+      if (
+        state.invites.some(
+          (inv) => inv.teamId === teamId && inv.email.toLowerCase() === emailLower,
+        )
+      ) {
+        return "already_invited";
+      }
+      return null;
+    },
+    [effectiveTeamId, state.invites, state.teams],
+  );
+
   useEffect(() => {
     if (!canQueryInviteEmail) return;
 
@@ -109,10 +135,11 @@ export default function TeamsPage() {
             setLookupResults(members);
             setLookupError(null);
 
-            // Auto-select when the full exact registered email is entered
+            // Auto-select exact email only when eligible to be invited to this team
             if (
               members.length === 1 &&
-              members[0].email.toLowerCase() === cleanInvEmail
+              members[0].email.toLowerCase() === cleanInvEmail &&
+              !getTeamInviteBlockReason(members[0])
             ) {
               setSelectedInvitee(members[0]);
               setInvEmail(members[0].email);
@@ -139,9 +166,12 @@ export default function TeamsPage() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [canQueryInviteEmail, cleanInvEmail]);
+  }, [canQueryInviteEmail, cleanInvEmail, getTeamInviteBlockReason]);
 
   const handleSelectInvitee = (match: ProfileLookupMatch) => {
+    if (getTeamInviteBlockReason(match)) {
+      return;
+    }
     setSelectedInvitee(match);
     setInvEmail(match.email);
     setInvName(match.fullName);
@@ -265,8 +295,8 @@ export default function TeamsPage() {
         </Card>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="grid content-start gap-6 lg:col-span-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
+        <div className="grid min-w-0 content-start gap-6 lg:col-span-2">
           <Card>
             <CardHeader>
               <CardTitle>Your Active Teams ({state.teams.length})</CardTitle>
@@ -296,7 +326,7 @@ export default function TeamsPage() {
                     const isDropdownOpen = Boolean(expandedTeamIds[team.id]);
 
                     return (
-                      <div key={team.id} className="rounded-xl border p-4">
+                      <div key={team.id} className="min-w-0 rounded-xl border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -581,8 +611,8 @@ export default function TeamsPage() {
           </Card>
         </div>
 
-        <aside className="grid content-start gap-6">
-          <Card>
+        <aside className="grid min-w-0 content-start gap-6">
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="text-base">Invite a Teammate</CardTitle>
               <CardDescription>
@@ -591,7 +621,7 @@ export default function TeamsPage() {
             </CardHeader>
             <CardContent>
               <form
-                className="grid gap-3"
+                className="grid w-full min-w-0 gap-3"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!effectiveTeamId) {
@@ -615,13 +645,12 @@ export default function TeamsPage() {
                     );
                     return;
                   }
-                  const alreadyPendingForTeam = state.invites.some(
+                  const alreadyInvitedForTeam = state.invites.some(
                     (inv) =>
                       inv.teamId === effectiveTeamId &&
-                      inv.status === "pending" &&
                       inv.email.toLowerCase() === targetEmailLower,
                   );
-                  if (alreadyPendingForTeam) {
+                  if (alreadyInvitedForTeam) {
                     toast.error(
                       `Cannot send invitation — an invitation has already been sent to ${selectedInvitee.fullName} for ${activeTeam?.name ?? "this team"}.`,
                     );
@@ -659,7 +688,14 @@ export default function TeamsPage() {
                     id="inv-team"
                     className={selectClass}
                     value={effectiveTeamId}
-                    onChange={(e) => setInvTeamId(e.target.value)}
+                    onChange={(e) => {
+                      const nextTeamId = e.target.value;
+                      setInvTeamId(nextTeamId);
+                      if (selectedInvitee && getTeamInviteBlockReason(selectedInvitee, nextTeamId)) {
+                        setSelectedInvitee(null);
+                        setInvName("");
+                      }
+                    }}
                     required
                   >
                     {state.teams.length === 0 ? (
@@ -675,8 +711,8 @@ export default function TeamsPage() {
                 </FormField>
 
                 <FormField label="Inviting Member Email" htmlFor="inv-email" required>
-                  <div className="relative">
-                    <div className="relative">
+                  <div className="relative w-full min-w-0">
+                    <div className="relative w-full min-w-0">
                       <Search
                         className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
                         aria-hidden
@@ -719,7 +755,7 @@ export default function TeamsPage() {
                       <div
                         role="listbox"
                         aria-label="Matching students by email"
-                        className="bg-popover border-border mt-1.5 max-h-60 overflow-y-auto rounded-xl border shadow-md"
+                        className="bg-popover border-border mt-1.5 max-h-60 w-full max-w-full overflow-x-hidden overflow-y-auto rounded-xl border shadow-md"
                       >
                         {lookupError ? (
                           <p className="text-destructive px-3 py-2 text-xs font-medium">
@@ -736,32 +772,20 @@ export default function TeamsPage() {
                               {lookupResults.length === 1 ? "" : "s"} — select to fill name
                             </div>
                             {lookupResults.map((match) => {
-                              const matchEmailLower = match.email.toLowerCase();
-                              const inTeam = Boolean(
-                                activeTeam?.members.some(
-                                  (m) =>
-                                    m.id === match.id ||
-                                    (m.email ?? "").toLowerCase() === matchEmailLower,
-                                ),
-                              );
-                              const alreadyPending = Boolean(
-                                state.invites.some(
-                                  (inv) =>
-                                    inv.teamId === effectiveTeamId &&
-                                    inv.status === "pending" &&
-                                    inv.email.toLowerCase() === matchEmailLower,
-                                ),
-                              );
+                              const blockReason = getTeamInviteBlockReason(match);
+                              const isBlocked = blockReason !== null;
                               return (
                                 <button
                                   key={match.id}
                                   type="button"
                                   role="option"
                                   aria-selected={false}
+                                  aria-disabled={isBlocked}
+                                  disabled={isBlocked}
                                   onClick={() => handleSelectInvitee(match)}
-                                  className="hover:bg-accent flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0"
+                                  className="hover:bg-accent disabled:bg-muted/40 flex w-full min-w-0 items-center justify-between gap-2 border-b px-3 py-2 text-left transition last:border-b-0 disabled:cursor-not-allowed disabled:opacity-65"
                                 >
-                                  <div className="min-w-0">
+                                  <div className="min-w-0 flex-1">
                                     <p className="truncate text-sm font-semibold">{match.fullName}</p>
                                     <p className="text-muted-foreground truncate text-xs">
                                       {match.email}
@@ -770,14 +794,14 @@ export default function TeamsPage() {
                                   </div>
                                   <span
                                     className={`shrink-0 text-xs font-semibold ${
-                                      inTeam || alreadyPending
+                                      isBlocked
                                         ? "text-amber-600 dark:text-amber-400"
                                         : "text-accent-brand"
                                     }`}
                                   >
-                                    {inTeam
+                                    {blockReason === "in_team"
                                       ? "In this team"
-                                      : alreadyPending
+                                      : blockReason === "already_invited"
                                         ? "Already invited"
                                         : "Select"}
                                   </span>
@@ -796,7 +820,7 @@ export default function TeamsPage() {
                   htmlFor="inv-name"
                   hint="Automatically filled from the student's Build-X profile."
                 >
-                  <div className="relative">
+                  <div className="relative w-full min-w-0">
                     <Input
                       id="inv-name"
                       value={invName}
@@ -820,12 +844,7 @@ export default function TeamsPage() {
                   />
                 </FormField>
                 {selectedInvitee &&
-                state.invites.some(
-                  (inv) =>
-                    inv.teamId === effectiveTeamId &&
-                    inv.status === "pending" &&
-                    inv.email.toLowerCase() === selectedInvitee.email.toLowerCase(),
-                ) ? (
+                Boolean(getTeamInviteBlockReason(selectedInvitee)) ? (
                   <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
                     An invitation has already been sent to {selectedInvitee.fullName} for{" "}
                     {activeTeam?.name ?? "this team"}. You can still invite them to your other teams.

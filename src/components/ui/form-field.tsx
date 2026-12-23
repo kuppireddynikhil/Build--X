@@ -36,8 +36,8 @@ export function FormField({
   const errId = error && fieldId ? `${fieldId}-error` : undefined;
   const describedBy = [descId, errId].filter(Boolean).join(" ") || undefined;
   return (
-    <div className={cn("grid gap-2", className)}>
-      <div className="flex items-center justify-between gap-2">
+    <div className={cn("grid w-full min-w-0 max-w-full gap-2", className)}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <Label htmlFor={fieldId}>
           {label}
           {required ? <span className="text-danger ml-0.5">*</span> : null}

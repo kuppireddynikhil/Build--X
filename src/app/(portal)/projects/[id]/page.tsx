@@ -1152,7 +1152,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
       <section
         id="discussion"
         aria-labelledby="discussion-heading"
-        className="bg-card border-border grid gap-5 rounded-2xl border p-6 shadow-xs"
+        className="bg-card border-border grid min-w-0 gap-5 rounded-2xl border p-6 shadow-xs"
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
